@@ -1,14 +1,15 @@
 // ==UserScript==
-// @name         HCMUS Auto DKHP - HK1 26-27 13TC Full Auto
+// @name         HCMUS Auto DKHP - HK2 26-27
 // @namespace    https://github.com/lhlizdabezt/hcmus-auto-dkhp
-// @version      5.4.0
-// @description  HCMUS HK1 2026-2027 support on portal hosts 1-20: login, navigation, exact planning, submission, and confirmation. CAPTCHA remains manual.
+// @version      5.8.0
+// @description  Review a timetable and register verified Semester 2 classes through the HCMUS portal.
 // @author       Luong Hai Long
 // @homepageURL  https://github.com/lhlizdabezt/hcmus-auto-dkhp
 // @supportURL   https://github.com/lhlizdabezt/hcmus-auto-dkhp/issues
 // @downloadURL  https://raw.githubusercontent.com/lhlizdabezt/hcmus-auto-dkhp/main/tricker/HCMUS%20Auto%20DKHP%20-%20HK3%2023TC%20Safe-2.0.user.js
 // @updateURL    https://raw.githubusercontent.com/lhlizdabezt/hcmus-auto-dkhp/main/tricker/HCMUS%20Auto%20DKHP%20-%20HK3%2023TC%20Safe-2.0.user.js
 // @license      MIT
+// @match        https://portal.hcmus.edu.vn/*
 // @match        https://new-portal1.hcmus.edu.vn/*
 // @match        https://new-portal2.hcmus.edu.vn/*
 // @match        https://new-portal3.hcmus.edu.vn/*
@@ -30,6 +31,7 @@
 // @match        https://new-portal19.hcmus.edu.vn/*
 // @match        https://new-portal20.hcmus.edu.vn/*
 // @run-at       document-start
+// @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -40,195 +42,151 @@
 (function () {
     "use strict";
 
-    // Portal variables such as dkhpInfo, grecaptcha, and confirm live in page context.
-    // Tampermonkey provides unsafeWindow on Edge; the fallback keeps local fixtures testable.
+    // The portal publishes the student's credit total and limit in page context.
     const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
 
     // ==== CONFIG ====
-    // K2022 is in the K2024-and-earlier group, which opens at 09:00 on 2026-09-04.
-    // The official notice contains inconsistent end-year values, so no closing time is inferred.
-    const START_AT = "2026-09-04T09:00:00+07:00";
-    const AUTO_SUBMIT = true;                     // click Register after a complete valid plan is selected
-    const AUTO_CONFIRM_REGISTRATION = true;       // accept only the official registration confirmation
-    const AUTO_RELOAD = true;                     // false disables automatic reloads
-    const RELOAD_SECONDS = 3;                     // base reload interval in seconds
-    const RELOAD_JITTER_MS = 1200;                // add a random 0..N ms to reduce synchronization
-    const POST_SUBMIT_RELOAD_SEC = 6;             // recovery reload while waiting for postback
-    const HEARTBEAT_RELOAD_SEC = 12;              // recovery reload if the page stalls
+    const ACADEMIC_YEAR = "26-27";
+    const SEMESTER = "2";
+    // Official notice 299/TB-ĐT. K2022 uses the K2024-and-earlier window.
+    const REGISTRATION_WINDOWS = [
+        { start: "2026-12-10T09:00:00+07:00", end: "2026-12-11T21:00:00+07:00" },
+        { start: "2027-01-07T09:00:00+07:00", end: "2027-01-08T21:00:00+07:00" },
+    ];
+    const CREDS_KEY = "hcmus-creds-v1";
+    const REGISTRATION_INTENT_KEY = "hcmus-dkhp:open-registration";
+    const REGISTRATION_INTENT_MS = 5 * 60 * 1000;
+    const DASHBOARD_LINK_WAIT_MS = 5000;
+    const REGISTRATION_PATH = "/DangKyHocPhan.aspx";
 
-    // ==== AUTO LOGIN CONFIG ====
-    const AUTO_LOGIN = true;                      // fill credentials; the user still completes reCAPTCHA
-    const AUTO_NAV_TO_DKHP = true;                // navigate to registration after login
-    const AUTO_DKHP_CAPTCHA_CONTINUE = true;      // continue after the user types the image CAPTCHA
-    const CAPTCHA_POLL_MS = 400;                  // CAPTCHA completion polling interval
-    const CAPTCHA_WAIT_MAX_MIN = 5;               // stop waiting after this many minutes
-    const DKHP_CAPTCHA_IDLE_MS = 900;             // wait for typing to stop before continuing
-    const DKHP_CAPTCHA_MIN_CHARS = 6;             // current HCMUS image CAPTCHA length
-    const CREDS_KEY = "hcmus-creds-v1";           // shared Tampermonkey storage key for hosts 1-20
-
-    // Audited on 2026-08-24: 24 offered codes equal 15 completed, 7 targets,
-    // and 2 graduation alternatives that are not selected automatically.
-    // The release contains 21 ordered class options for 7 courses and 13 credits.
-    // The script selects at most one class per course.
+    // Audited exact sections from the supplied HK2 offerings. The first section
+    // of each course forms a weekday timetable with no gaps between classes.
     const MAIN_TARGET_COURSES = [
         {
-            code: "BAA00102",
-            name: "Political Economics of Marxism-Leninism",
-            credits: 2,
-            options: [
-                { cls: "25DTV_DKD2", time: "T6(7-12)" },
-                { cls: "25DTV_DKD1", time: "T5(1-6)" },
-                { cls: "25DTV_DKD3", time: "T4(1-6)" },
-            ],
-        },
-        {
-            code: "MTH00040",
-            name: "Probability and Statistics",
+            code: "MTH00004",
+            name: "Calculus 2B",
             credits: 3,
             options: [
-                { cls: "25DTV_DKD1", time: "T3(1-6)" },
-                { cls: "25DTV_DKD2", time: "T5(1-6)" },
-                { cls: "25DTV_DKD3", time: "T3(7-12)" },
+                { cls: "26DTV_DKD3", time: "T4(1-6)" },
+                { cls: "26DTV_DKD1", time: "T2(1-6)" },
+                { cls: "26DTV_DKD2", time: "T4(7-12)" },
             ],
         },
         {
-            code: "ETC00020",
-            name: "Signals and Systems",
+            code: "ETC10017",
+            name: "Programmable Logic Design",
+            credits: 3,
+            options: [
+                { cls: "24DTV_DKD2", time: "T4(7-12)" },
+                { cls: "24DTV_DKD1", time: "T2(7-12)" },
+                { cls: "24DTV_DKD3", time: "T3(1-6)" },
+            ],
+        },
+        {
+            code: "ETC10124",
+            name: "Data Communications",
             credits: 2,
             options: [
-                { cls: "25DTV_DKD1", time: "T6(1-3)" },
-                { cls: "25DTV_DKD2", time: "T6(4-6)" },
-                { cls: "25DTV_DKD3", time: "T5(1-3)" },
+                { cls: "24DTV_DKD2", time: "T3(4-6)" },
+                { cls: "24DTV_DKD1", time: "T3(1-3)" },
+                { cls: "24DTV_DKD3", time: "T3(7-9)" },
             ],
         },
         {
-            code: "ETC00083",
-            name: "Analog Electronics Laboratory",
+            code: "ETC10125",
+            name: "Digital and Data Communications Laboratory",
             credits: 1,
             options: [
-                { cls: "25DTV_DKD1", time: "T2(7-12)" },
+                { cls: "24DTV_DKD2", time: "T3(7-12)" },
+                { cls: "24DTV_DKD3", time: "T6(1-6)" },
+                { cls: "24DTV_DKDA", time: "T3(7-9)" },
+                { cls: "24DTV_DKDB", time: "T3(10-12)" },
+            ],
+        },
+        {
+            code: "ETC10006",
+            name: "Computer Architecture Laboratory",
+            credits: 1,
+            options: [
+                { cls: "25DTV_DKD1", time: "T5(1-6)" },
+                { cls: "25DTV_DKD2", time: "T5(7-12)" },
+                { cls: "25DTV_DKD3", time: "T6(1-6)" },
+            ],
+        },
+        {
+            code: "ETC10191",
+            name: "Scientific Report Writing and Presentation in English",
+            credits: 2,
+            options: [
+                { cls: "24DTV_DKD2", time: "T5(7-9)" },
+                { cls: "24DTV_DKD1", time: "T2(4-6)" },
+                { cls: "24DTV_DKD3", time: "T2(4-6)" },
+            ],
+        },
+        {
+            code: "ETC10008",
+            name: "Fundamentals of Computer Networking Laboratory",
+            credits: 1,
+            options: [
+                { cls: "25DTV_DKD1", time: "T6(1-6)" },
                 { cls: "25DTV_DKD2", time: "T4(1-6)" },
                 { cls: "25DTV_DKD3", time: "T4(7-12)" },
             ],
         },
         {
-            code: "ETC10015",
-            name: "Communication Systems (English)",
-            credits: 3,
+            code: "ETC10207",
+            name: "Object-Oriented Programming Laboratory",
+            credits: 1,
             options: [
-                { cls: "24DTV_DKD2", time: "T4(7-12)" },
-                { cls: "24DTV_DKD1", time: "T4(1-6)" },
-                { cls: "24DTV_DKD3", time: "T4(1-6)" },
+                { cls: "24DTV_DKD2", time: "T6(7-12)" },
+                { cls: "24DTV_DKDB", time: "T3(10-12)" },
+                { cls: "24DTV_DKDA", time: "T3(7-9)" },
+                { cls: "24DTV_DKD3", time: "T5(7-12)" },
             ],
         },
         {
-            code: "ETC10016",
-            name: "Communication Systems Laboratory",
+            code: "ETC10010",
+            name: "Microcontrollers Laboratory",
             credits: 1,
             options: [
-                { cls: "24DTV_DKD2", time: "T4(1-6)" },
-                { cls: "24DTV_DKD1", time: "T4(7-12)" },
-                { cls: "24DTV_DKD3", time: "T4(7-12)" },
+                { cls: "25DTV_DKD3", time: "T2(1-6)" },
+                { cls: "25DTV_DKD1", time: "T7(1-6)" },
+                { cls: "25DTV_DKD2", time: "T7(7-12)" },
             ],
         },
         {
-            code: "ETC10021",
-            name: "Numerical Methods Laboratory",
+            code: "ETC00081",
+            name: "Fundamentals of Electronics Laboratory",
             credits: 1,
             options: [
-                { cls: "24DTV_DKD3", time: "T3(7-12)" },
-                { cls: "24DTV_DKD2", time: "T7(1-6)" },
-                { cls: "24DTV_DKD1", time: "T6(7-12)" },
+                { cls: "26DTV_DKD1", time: "T2(7-12)" },
+                { cls: "26DTV_DKD2", time: "T7(7-12)" },
+                { cls: "26DTV_DKD3", time: "T7(1-6)" },
             ],
         },
     ];
 
-    // The audited curriculum plan has 34 credits remaining after correcting the
-    // current-term total from 27 to 25. These courses are not yet offered; class
-    // codes and meeting times are never guessed.
+    // The remaining five credits have no section in the supplied HK2 list.
     const NOT_OPEN_YET = [
-        { code: "MTH00004", credits: 3 },
-        { code: "ETC00081", credits: 1 },
-        { code: "ETC10006", credits: 1 },
-        { code: "ETC10008", credits: 1 },
-        { code: "ETC10010", credits: 1 },
-        { code: "ETC10124", credits: 2 },
-        { code: "ETC10125", credits: 1 },
-        { code: "ETC10207", credits: 1 },
-        { code: "ETC10017", credits: 3 },
-        { code: "ETC10191", credits: 2 },
-        { code: "ETC10018", credits: 1 },
-    ];
-
-    // Offered but intentionally excluded from the active target. The plan defers
-    // ETC10190 and treats ETC10295 as a mutually exclusive alternative.
-    const DEFERRED_PLAN_COURSES = [
+        { code: "ETC10018", name: "Programmable Logic Design Laboratory", credits: 1 },
         { code: "ETC10190", name: "Graduation Project", credits: 4 },
     ];
-    const EXCLUDED_ALTERNATIVES = [
-        { code: "ETC10295", name: "Graduation Thesis", credits: 10 },
-    ];
-
-    // These offered codes are already complete and must not be registered again.
     const PASSED_OPEN_CODES = [
-        "BAA00004", "BAA00021", "BAA00101", "BAA00104",
-        "ETC00006", "ETC00013", "ETC00015", "ETC10020",
-        "ETC10128", "ETC10129", "ETC10130", "ETC10131",
-        "ETC10309", "ETC10329", "MTH00003",
+        "BAA00022", "BAA00103", "CSC00003", "ETC00001", "ETC10005",
+        "ETC10007", "ETC10009", "ETC10206", "ETC10301", "PHY00002",
     ];
-
-    // This offered retake is outside the main 13-credit target. Enable it only
-    // after confirming eligibility and an explicit intent to retake the course.
-    const OPTIONAL_RETAKES = [
-        {
-            enabled: false,
-            code: "ETC00015",
-            name: "Programming Techniques for Electronics and Telecommunications",
-            credits: 3,
-            options: [
-                { cls: "26DTV_DKD2", time: "T5(7-9); T6(7-12)" },
-                { cls: "26DTV_DKD3", time: "T4(4-6); T3(1-6)" },
-                { cls: "26DTV_DKD1", time: "T7(7-12); T4(7-9)" },
-            ],
-        },
+    const SUPPLIED_OFFERING_CODES = [
+        "BAA00022", "BAA00103", "CSC00003", "ETC00001", "ETC00081",
+        "ETC10005", "ETC10006", "ETC10007", "ETC10008", "ETC10009",
+        "ETC10010", "ETC10017", "ETC10124", "ETC10125", "ETC10191",
+        "ETC10206", "ETC10207", "ETC10301", "MTH00004", "PHY00002",
     ];
-
-    const TARGET_COURSES = [
-        ...MAIN_TARGET_COURSES,
-        ...OPTIONAL_RETAKES.filter(course => course.enabled),
-    ];
-    const TERM_CREDIT_LIMIT = 25;
-    const REMAINING_PLAN_CREDITS = 34;
-    // Locked to the official Faculty offering list and cross-checked against the
-    // portal class list on 2026-08-24. The source PDF is not redistributed here.
-    const OFFICIAL_HK1_OFFERING_CODES = [
-        "BAA00101", "MTH00003", "ETC00013", "ETC00015", "BAA00021",
-        "BAA00102", "BAA00004", "MTH00040", "ETC00006", "ETC00083", "ETC00020",
-        "BAA00104", "ETC10015", "ETC10016", "ETC10020", "ETC10021",
-        "ETC10128", "ETC10129", "ETC10130", "ETC10131", "ETC10309", "ETC10329",
-        "ETC10295", "ETC10190",
-    ];
-    const SUPPLIED_OPEN_COURSE_COUNT = 24;
+    const TERM_CREDIT_LIMIT = 25; // Semester announcement.
+    const PROGRAM_CREDIT_LIMIT = 20; // Conservative CLC ceiling from Decision 3087, Art. 7(6).
+    const REMAINING_PLAN_CREDITS = 21;
+    const SUPPLIED_TARGET_CLASS_COUNT = 32;
     const TARGET_TOTAL_CREDITS = MAIN_TARGET_COURSES.reduce((sum, course) => sum + course.credits, 0);
-    const ACTIVE_TARGET_CREDITS = TARGET_COURSES.reduce((sum, course) => sum + course.credits, 0);
-
-    const RUN_ID = "hcmus-dkhp-hk1-2627-13tc-full-auto-v3";
-    const STOP_KEY = `${RUN_ID}:stopped`;
-    const LAST_TICK_KEY = `${RUN_ID}:lastTick`;
-    const RELOAD_COUNT_KEY = `${RUN_ID}:reloadCount`;
-    const JUST_LOGGED_IN_KEY = `${RUN_ID}:justLoggedIn`;
-    const SUBMIT_ATTEMPT_KEY = `${RUN_ID}:submitAttempts`;
-    const POST_LOGIN_NAV_MAX_SEC = 30;
-    const SUBMIT_MAX_ATTEMPTS = 3;
-    const SUBMIT_RETRY_DELAYS_SEC = [0, 15, 45];
-    const SUBMIT_ATTEMPT_RESET_MS = 10 * 60 * 1000;
-
-    // Count page loads for local diagnostics.
-    try {
-        const n = Number(localStorage.getItem(RELOAD_COUNT_KEY) || "0") + 1;
-        localStorage.setItem(RELOAD_COUNT_KEY, String(n));
-        console.log("[HCMUS Auto DKHP] page load #" + n + " @ " + location.href);
-    } catch (e) { }
+    const ATTEMPT_KEY = "hcmus-dkhp-hk2-2627:submission";
 
     // ==== UTILS ====
     function norm(s) {
@@ -241,12 +199,11 @@
             .toUpperCase();
     }
 
-    function log(...args) { console.log("[HCMUS Auto DKHP]", ...args); }
-
-    const LIVE_PORTAL_HOST_PATTERN = /^new-portal(?:[1-9]|1\d|20)\.hcmus\.edu\.vn$/i;
+    const LIVE_PORTAL_HOST_PATTERN = /^(?:portal|new-portal(?:[1-9]|1\d|20))\.hcmus\.edu\.vn$/i;
 
     function isLivePortalOrigin() {
         return String(location.protocol || "").toLowerCase() === "https:" &&
+            (!location.port || location.port === "443") &&
             LIVE_PORTAL_HOST_PATTERN.test(String(location.hostname || ""));
     }
 
@@ -258,7 +215,7 @@
         if (!fragments.length || fragments.some(fragment => !fragment)) return [];
 
         const slots = [];
-        const pattern = /^T(2|3|4|5|6|7|8|CN)\((\d+)-(\d+)\)$/;
+        const pattern = /^T(2|3|4|5|6|7|8|CN)\(\s*(\d+)\s*-\s*(\d+)\s*\)$/;
         for (const fragment of fragments) {
             const match = pattern.exec(fragment);
             if (!match) return [];
@@ -283,262 +240,149 @@
             .join(";");
     }
 
-    function schedulesConflict(first, second) {
-        const firstText = norm(first);
-        const secondText = norm(second);
-        const firstSlots = parseTimeSlots(firstText);
-        const secondSlots = parseTimeSlots(secondText);
-
-        // A non-empty timetable that cannot be parsed completely is unknown data.
-        // Treat it as a conflict instead of planning from a partial meeting list.
-        if ((firstText && !firstSlots.length) || (secondText && !secondSlots.length)) return true;
-
-        return firstSlots.some(a =>
-            secondSlots.some(b =>
-                a.day === b.day && a.start <= b.end && b.start <= a.end
-            )
-        );
+    function slotsOverlap(first, second) {
+        return first.day === second.day && first.start <= second.end && second.start <= first.end;
     }
 
-    function conflictsWithAny(time, scheduledItems) {
-        return scheduledItems.some(item => schedulesConflict(time, item.time));
+    function schedulesConflict(first, second) {
+        const firstSlots = parseTimeSlots(first);
+        const secondSlots = parseTimeSlots(second);
+        return !firstSlots.length || !secondSlots.length ||
+            firstSlots.some(a => secondSlots.some(b => slotsOverlap(a, b)));
+    }
+
+    function isRegistrationOpen(nowMs = Date.now()) {
+        return REGISTRATION_WINDOWS.some(({ start, end }) =>
+            nowMs >= Date.parse(start) && nowMs < Date.parse(end)
+        );
     }
 
     function validateConfig() {
         const errors = [];
-        const seenCodes = new Set();
-        const passedCodes = new Set(PASSED_OPEN_CODES.map(norm));
+        let previousEnd = -Infinity;
+        for (const { start, end } of REGISTRATION_WINDOWS) {
+            const startMs = Date.parse(start);
+            const endMs = Date.parse(end);
+            if (!Number.isFinite(startMs) || !Number.isFinite(endMs) ||
+                startMs >= endMs || startMs <= previousEnd) {
+                errors.push("Invalid or overlapping registration windows.");
+            }
+            previousEnd = endMs;
+        }
 
-        for (const course of [...MAIN_TARGET_COURSES, ...OPTIONAL_RETAKES]) {
-            const code = norm(course.code);
-            if (!code || seenCodes.has(code)) errors.push(`Course code is empty or duplicated: ${course.code}`);
-            seenCodes.add(code);
-            if (!Number.isFinite(course.credits) || course.credits <= 0) {
-                errors.push(`${course.code} has an invalid credit value.`);
+        const openPartition = [...PASSED_OPEN_CODES, ...MAIN_TARGET_COURSES.map(course => course.code)];
+        if (new Set(openPartition).size !== SUPPLIED_OFFERING_CODES.length ||
+            openPartition.length !== SUPPLIED_OFFERING_CODES.length ||
+            !SUPPLIED_OFFERING_CODES.every(code => openPartition.includes(code))) {
+            errors.push("The completed and target codes must match the supplied HK2 offering list.");
+        }
+
+        const remainingCodes = new Set(openPartition);
+        let optionCount = 0;
+        let remainingCredits = TARGET_TOTAL_CREDITS;
+        for (const course of [...MAIN_TARGET_COURSES, ...NOT_OPEN_YET]) {
+            if (!/^[A-Z]{3}\d{5}$/.test(course.code) || !Number.isInteger(course.credits) || course.credits <= 0) {
+                errors.push(`Invalid course code or credit value for ${course.code}.`);
+            }
+            if (!course.options) {
+                if (remainingCodes.has(course.code)) errors.push(`${course.code} is also in the offering list.`);
+                remainingCodes.add(course.code);
+                remainingCredits += course.credits;
+                continue;
             }
 
-            if (!course.options?.length) errors.push(`${course.code} has no preferred class option.`);
-            const seenOptions = new Set();
-            for (const option of course.options || []) {
-                const optionKey = `${norm(option.cls)}|${norm(option.time)}`;
-                if (!option.cls || !option.time || !parseTimeSlots(option.time).length || seenOptions.has(optionKey)) {
-                    errors.push(`${course.code} has an empty, invalid, or duplicate class schedule.`);
+            if (!course.options.length) errors.push(`${course.code} has no sections.`);
+            const sections = new Set();
+            for (const option of course.options) {
+                if (!option.cls || !canonicalSchedule(option.time) || sections.has(norm(option.cls))) {
+                    errors.push(`Invalid or duplicate section for ${course.code}.`);
                 }
-                seenOptions.add(optionKey);
+                sections.add(norm(option.cls));
+                optionCount += 1;
             }
         }
 
-        const notOpenCredits = NOT_OPEN_YET.reduce((sum, course) => sum + course.credits, 0);
-        const deferredCredits = DEFERRED_PLAN_COURSES.reduce((sum, course) => sum + course.credits, 0);
-        if (TARGET_TOTAL_CREDITS + notOpenCredits + deferredCredits !== REMAINING_PLAN_CREDITS) {
-            errors.push(`Configured credits do not match the ${REMAINING_PLAN_CREDITS}-credit remaining plan.`);
+        if (remainingCredits !== REMAINING_PLAN_CREDITS || optionCount !== SUPPLIED_TARGET_CLASS_COUNT ||
+            TARGET_TOTAL_CREDITS > Math.min(TERM_CREDIT_LIMIT, PROGRAM_CREDIT_LIMIT)) {
+            errors.push("Course totals differ from the audited HK2 plan.");
         }
-        if (ACTIVE_TARGET_CREDITS > TERM_CREDIT_LIMIT) {
-            errors.push(`Enabled targets exceed the ${TERM_CREDIT_LIMIT}-credit limit.`);
-        }
-        for (const course of MAIN_TARGET_COURSES) {
-            if (passedCodes.has(norm(course.code))) {
-                errors.push(`${course.code} is complete but also appears in the main target.`);
-            }
-        }
-
-        const openPartition = [
-            ...PASSED_OPEN_CODES,
-            ...MAIN_TARGET_COURSES.map(course => course.code),
-            ...DEFERRED_PLAN_COURSES.map(course => course.code),
-            ...EXCLUDED_ALTERNATIVES.map(course => course.code),
-        ].map(norm);
-        const officialOfferingCodes = OFFICIAL_HK1_OFFERING_CODES.map(norm);
-        if (
-            openPartition.length !== SUPPLIED_OPEN_COURSE_COUNT ||
-            new Set(openPartition).size !== SUPPLIED_OPEN_COURSE_COUNT
-        ) {
-            errors.push("The 24-code offering partition contains a missing or duplicate code.");
-        }
-        if (
-            officialOfferingCodes.length !== SUPPLIED_OPEN_COURSE_COUNT ||
-            new Set(officialOfferingCodes).size !== SUPPLIED_OPEN_COURSE_COUNT ||
-            openPartition.some(code => !officialOfferingCodes.includes(code)) ||
-            officialOfferingCodes.some(code => !openPartition.includes(code))
-        ) {
-            errors.push("The offering partition does not match the official HK1 2026-2027 source list.");
+        const preferredTimes = MAIN_TARGET_COURSES.map(course => course.options[0]?.time);
+        if (preferredTimes.some((time, i) => preferredTimes.slice(0, i).some(other => schedulesConflict(time, other)))) {
+            errors.push("The preferred HK2 timetable contains a conflict.");
         }
         return errors;
     }
 
     const CONFIG_ERRORS = validateConfig();
 
-    // ==== BADGE UI ====
+    // ==== PORTAL CONTEXT AND UI ====
+    const REGISTRATION_INFO_ID = "ctl00_ContentPlaceHolder1_ViewThongTinDangKy1_div_ThongTinDK";
+
+    function getPortalTerm() {
+        const box = document.getElementById(REGISTRATION_INFO_ID)?.querySelector(".box-info-1");
+        const text = norm(box?.textContent);
+        const matches = [...text.matchAll(/NAM HOC\s*:\s*(\d{2}-\d{2})\s*,?\s*HOC KY\s*:\s*([1-3])\b/g)];
+        if (matches.length !== 1) return null;
+        return { year: matches[0][1], semester: matches[0][2] };
+    }
+
+    function hasExpectedPortalTerm() {
+        const term = getPortalTerm();
+        return term?.year === ACADEMIC_YEAR && term.semester === SEMESTER;
+    }
+
     function makeBadge() {
-        let el = document.getElementById("hcmus-auto-dkhp-badge");
-        if (el) return el;
+        let panel = document.getElementById("hcmus-auto-dkhp-badge");
+        if (panel) return panel;
 
-        el = document.createElement("div");
-        el.id = "hcmus-auto-dkhp-badge";
-        el.style.cssText = `
-            position: fixed;
-            right: 12px;
-            bottom: 12px;
-            z-index: 999999;
-            max-width: 460px;
-            padding: 10px 12px;
-            font: 13px/1.45 Arial, sans-serif;
-            color: #111;
-            background: #fff;
-            border: 1px solid #bbb;
-            border-radius: 8px;
-            box-shadow: 0 2px 12px rgba(0,0,0,.2);
-            white-space: pre-wrap;
+        panel = document.createElement("aside");
+        panel.id = "hcmus-auto-dkhp-badge";
+        panel.setAttribute("aria-label", "HCMUS course registration");
+        panel.style.cssText = `
+            position: fixed; right: 12px; bottom: 12px; z-index: 999999;
+            box-sizing: border-box; width: min(450px, calc(100vw - 24px));
+            max-height: 65vh; overflow: auto; padding: 14px;
+            font: 14px/1.45 system-ui, sans-serif; color: #182436; background: #fff;
+            border: 1px solid #bac7d5; border-radius: 10px;
+            box-shadow: 0 3px 18px rgba(17, 39, 66, .2);
         `;
-
-        const stopBtn = document.createElement("button");
-        stopBtn.textContent = "Stop";
-        stopBtn.style.cssText = `
-            float: right;
-            margin-left: 8px;
-            padding: 2px 8px;
-            font: 12px Arial, sans-serif;
-            cursor: pointer;
-            border: 1px solid #c33;
-            background: #fee;
-            color: #c33;
-            border-radius: 4px;
-        `;
-        stopBtn.onclick = () => {
-            localStorage.setItem(STOP_KEY, "1");
-            cancelCaptchaWatcher();
-            cancelDkhpCaptchaAutoContinue();
-            cancelPendingNavigation();
-            setBadge("Stopped manually. Reloading will not restart the workflow.\nSelect Reset to resume.");
-        };
-
-        const resetBtn = document.createElement("button");
-        resetBtn.textContent = "Reset";
-        resetBtn.style.cssText = `
-            float: right;
-            margin-left: 8px;
-            padding: 2px 8px;
-            font: 12px Arial, sans-serif;
-            cursor: pointer;
-            border: 1px solid #36c;
-            background: #eef;
-            color: #36c;
-            border-radius: 4px;
-        `;
-        resetBtn.onclick = () => {
-            localStorage.removeItem(STOP_KEY);
-            clearSubmitAttempts();
-            location.reload();
-        };
-
-        const text = document.createElement("div");
-        text.id = "hcmus-auto-dkhp-badge-text";
-
-        el.appendChild(stopBtn);
-        el.appendChild(resetBtn);
-        el.appendChild(text);
-        document.body.appendChild(el);
-        return el;
+        const heading = document.createElement("strong");
+        heading.textContent = "HCMUS DKHP · HK2 2026–2027";
+        const status = document.createElement("div");
+        status.id = "hcmus-auto-dkhp-badge-text";
+        status.setAttribute("role", "status");
+        status.style.cssText = "margin-top: 8px; white-space: pre-wrap;";
+        const controls = document.createElement("div");
+        controls.id = "hcmus-auto-dkhp-controls";
+        controls.style.cssText = "display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;";
+        panel.append(heading, status, controls);
+        document.body.appendChild(panel);
+        return panel;
     }
 
     function setBadge(text) {
         makeBadge();
-        const t = document.getElementById("hcmus-auto-dkhp-badge-text");
-        if (t) t.textContent = text;
+        const status = document.getElementById("hcmus-auto-dkhp-badge-text");
+        if (status) status.textContent = text;
     }
 
-    // ==== RELOAD LOOP ====
-    let reloadScheduled = false;
-    function scheduleReload(reason, baseSec) {
-        if (localStorage.getItem(STOP_KEY) === "1") {
-            setBadge("The workflow is stopped. No new reload is scheduled.\nSelect Reset to resume.");
-            return;
-        }
-        if (!AUTO_RELOAD) {
-            setBadge(`${reason}\n(AUTO_RELOAD=false; automatic reload is disabled)`);
-            return;
-        }
-        if (reloadScheduled) return;
-        reloadScheduled = true;
-
-        const base = (baseSec ?? RELOAD_SECONDS) * 1000;
-        const delay = base + Math.floor(Math.random() * RELOAD_JITTER_MS);
-        const startAt = Date.now();
-        const endAt = startAt + delay;
-        const countdownStepMs = delay > 300000 ? 10000 : delay > 60000 ? 1000 : 200;
-
-        const tick = () => {
-            if (localStorage.getItem(STOP_KEY) === "1") {
-                setBadge("Stopped manually. The pending reload was cancelled.");
-                return;
-            }
-            const left = Math.max(0, endAt - Date.now());
-            setBadge(`${reason}\nReload in ${(left / 1000).toFixed(1)}s...`);
-            if (left <= 0) return;
-            setTimeout(tick, countdownStepMs);
-        };
-        tick();
-
-        setTimeout(() => {
-            if (localStorage.getItem(STOP_KEY) === "1") return;
-            clearBeforeUnloadGuard();
-            location.reload();
-        }, delay);
+    function setControls(...elements) {
+        makeBadge();
+        document.getElementById("hcmus-auto-dkhp-controls").replaceChildren(...elements);
     }
 
-    // Recovery heartbeat: reload if no decision is reached within the configured
-    // interval. A manual stop always takes precedence.
-    function armHeartbeat() {
-        if (!AUTO_RELOAD) return;
-        setTimeout(() => {
-            if (localStorage.getItem(STOP_KEY) === "1") return;
-            if (!reloadScheduled) {
-                log("Recovery heartbeat fired because no reload was scheduled.");
-                location.reload();
-            }
-        }, HEARTBEAT_RELOAD_SEC * 1000);
-    }
-
-    // ==== TIME / STOP GATES ====
-    function waitForStartTime() {
-        if (!START_AT) {
-            reloadScheduled = true;
-            setBadge(
-                "START_AT is empty, so the workflow is locked.\n" +
-                "Enter the official opening time, for example 2026-08-20T08:00:00+07:00."
-            );
-            return true;
-        }
-
-        const startMs = new Date(START_AT).getTime();
-        if (Number.isNaN(startMs)) {
-            reloadScheduled = true;
-            setBadge("START_AT is invalid. Use a value such as 2026-05-12T09:00:00+07:00.");
-            return true;
-        }
-
-        const diff = startMs - Date.now();
-        if (diff > 0) {
-            const reason = `Registration is not open yet. ${Math.ceil(diff / 1000)}s remain.`;
-            // Use a wider interval while the opening time is still distant.
-            const wait = diff > 86400000 ? 3600
-                : diff > 3600000 ? 600
-                    : diff > 300000 ? 60
-                        : diff > 60000 ? 30
-                            : Math.max(1, Math.ceil(diff / 1000) - 1);
-            scheduleReload(reason, wait);
-            return true;
-        }
-
-        return false;
-    }
-
-    function timedOutOrStopped() {
-        if (localStorage.getItem(STOP_KEY) === "1") {
-            setBadge("The workflow is stopped.\nSelect Reset to resume.");
-            return true;
-        }
-        return false;
+    function makeButton(label, onClick, primary = false) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.style.cssText = `
+            padding: 6px 10px; min-height: 34px; border-radius: 5px;
+            border: 1px solid #234d76; font: inherit; cursor: pointer;
+            background: ${primary ? "#234d76" : "#fff"};
+            color: ${primary ? "#fff" : "#234d76"};
+        `;
+        button.addEventListener("click", onClick);
+        return button;
     }
 
     // ==== DOM HELPERS ====
@@ -558,7 +402,8 @@
             if (h.includes("TEN LOP") || h === "LOP") map.cls = index;
             if (h.includes("SO TC") || h === "TC") map.credits = index;
             if (h.includes("LICH HOC")) map.time = index;
-            if (h.includes("CHON")) map.choose = index;
+            if (h === "SI SO") map.capacity = index;
+            if (h === "DA DK" || h === "DA DANG KY") map.enrolled = index;
         });
 
         if (map.code == null || map.cls == null || map.time == null) return null;
@@ -590,23 +435,29 @@
         return Number.isFinite(credits) && credits > 0 ? credits : null;
     }
 
+    function readCreditNumber(value) {
+        if (typeof value !== "number" && typeof value !== "string") return null;
+        const text = String(value).trim().replace(",", ".");
+        if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
+        const number = Number(text);
+        return Number.isFinite(number) ? number : null;
+    }
+
+    const NON_GPA_COURSES = new Set(["BAA00021", "BAA00022", "BAA00030"]);
+
     function getAlreadyRegisteredState() {
         const done = new Set();
         const occupiedSchedules = [];
-        const targetCodes = new Set(TARGET_COURSES.map(course => norm(course.code)));
+        const targetCodes = new Set(MAIN_TARGET_COURSES.map(course => norm(course.code)));
+        const registeredSections = new Set();
         let domRegisteredCredits = 0;
+        let nonGpaRegisteredCredits = 0;
         let registeredRows = 0;
         let domCreditsKnown = true;
         let foundRegisteredTable = false;
 
         for (const { table, map } of findCourseTables()) {
-            const aroundText = norm(table.parentElement?.textContent || "");
-            const looksRegisteredTable =
-                aroundText.includes("DANH SACH LOP DA DANG KY") ||
-                aroundText.includes("DA DANG KY") ||
-                !!table.querySelector("input[name*='cbHuyDK']");
-
-            if (!looksRegisteredTable) continue;
+            if (table.id !== "tbDSDaDK" && !table.querySelector("input[name*='cbHuyDK']")) continue;
             foundRegisteredTable = true;
 
             for (const row of getRowsFromTable(table)) {
@@ -619,55 +470,71 @@
                     domCreditsKnown = false;
                 } else {
                     domRegisteredCredits += credits;
+                    if (NON_GPA_COURSES.has(code)) nonGpaRegisteredCredits += credits;
                 }
-                if (time) occupiedSchedules.push({ code, time });
-                if (targetCodes.has(code)) done.add(code);
+                const cls = norm(cells[map.cls]?.textContent);
+                const schedule = canonicalSchedule(time);
+                occupiedSchedules.push({ code, cls, time });
+                if (code && cls && schedule) registeredSections.add(`${code}|${cls}|${schedule}`);
+                if (targetCodes.has(code) && cls && schedule) done.add(code);
             }
         }
 
         // Prefer the portal's aggregate values; use the registered-course table as fallback.
-        const rawPortalCredits = pageWindow.dkhpInfo?.SoTCDaDK;
-        const rawPortalLimit = pageWindow.dkhpInfo?.SoTCToiDa;
-        const portalRegisteredCredits = Number(rawPortalCredits);
-        const portalCreditLimit = Number(rawPortalLimit);
-        const portalCreditsKnown = rawPortalCredits != null && rawPortalCredits !== "" &&
-            Number.isFinite(portalRegisteredCredits) && portalRegisteredCredits >= 0;
-        const portalLimitKnown = rawPortalLimit != null && rawPortalLimit !== "" &&
-            Number.isFinite(portalCreditLimit) && portalCreditLimit > 0;
-        const registeredCreditsKnown = portalCreditsKnown ||
-            (foundRegisteredTable && (registeredRows === 0 || domCreditsKnown));
-        const registeredCredits = portalCreditsKnown ? portalRegisteredCredits : domRegisteredCredits;
-        // Never widen the published 25-credit ceiling. A lower account-specific
-        // portal limit still takes precedence.
-        const creditLimit = portalLimitKnown
-            ? Math.min(TERM_CREDIT_LIMIT, portalCreditLimit)
-            : TERM_CREDIT_LIMIT;
+        const portalRegisteredCredits = readCreditNumber(pageWindow.dkhpInfo?.SoTCDaDK);
+        const portalCreditLimit = readCreditNumber(pageWindow.dkhpInfo?.SoTCToiDa);
+        const registeredCreditsKnown = portalRegisteredCredits !== null || (foundRegisteredTable && domCreditsKnown);
+        const registeredCredits = portalRegisteredCredits ?? domRegisteredCredits;
+        const registeredSchedulesKnown = registeredCredits === 0
+            ? registeredRows === 0
+            : foundRegisteredTable && domCreditsKnown && domRegisteredCredits === registeredCredits &&
+              occupiedSchedules.every(item => item.code && item.cls && canonicalSchedule(item.time));
+        const creditLimit = Math.min(TERM_CREDIT_LIMIT, portalCreditLimit ?? TERM_CREDIT_LIMIT);
+        const countedCredits = registeredCredits - nonGpaRegisteredCredits;
+        const creditBudget = Math.max(0, Math.min(
+            creditLimit - registeredCredits,
+            PROGRAM_CREDIT_LIMIT - countedCredits
+        ));
 
         return {
             done,
             occupiedSchedules,
             registeredCredits,
             creditLimit,
+            creditBudget,
             registeredCreditsKnown,
+            registeredSchedulesKnown,
+            registeredSections,
         };
     }
 
-    const OFFICIAL_REGISTER_CHECKBOX_PATTERN =
+    const PORTAL_REGISTER_CHECKBOX_PATTERN =
         /^ctl00(?:_|\$)ContentPlaceHolder1(?:_|\$)ViewThongTinDangKy1(?:_|\$)(?:rptLopMoDKHP|rptLopHocLaiDKHP|rptLopCaiThienDiem)(?:_|\$)ctl\d+(?:_|\$)cbDK$/i;
 
     function isOfficialRegistrationCheckbox(checkbox) {
         if (!checkbox) return false;
         const id = String(checkbox.id || "");
         const name = String(checkbox.name || checkbox.getAttribute?.("name") || "");
-        return OFFICIAL_REGISTER_CHECKBOX_PATTERN.test(id) ||
-            OFFICIAL_REGISTER_CHECKBOX_PATTERN.test(name);
+        return PORTAL_REGISTER_CHECKBOX_PATTERN.test(id) || PORTAL_REGISTER_CHECKBOX_PATTERN.test(name);
+    }
+
+    function isPlannableCheckbox(checkbox) {
+        return isOfficialRegistrationCheckbox(checkbox) &&
+            !/rptLopCaiThienDiem/i.test(`${checkbox.id}|${checkbox.name}`);
+    }
+
+    function checkedRegistrationBoxes() {
+        return Array.from(document.querySelectorAll("input[type='checkbox']:checked"))
+            .filter(checkbox => isOfficialRegistrationCheckbox(checkbox) ||
+                checkbox.closest?.("table.dkhp-lop-dangky"));
     }
 
     function findAllowedCourseTables() {
         return findCourseTables().filter(({ table, map }) => {
             if (map.credits == null) return false;
+            if (!["tbDSLopMo", "tbDSLopHocLai"].includes(table.id)) return false;
             return getRowsFromTable(table).some(row =>
-                isOfficialRegistrationCheckbox(row.querySelector("input[type='checkbox']"))
+                isPlannableCheckbox(row.querySelector("input[type='checkbox']"))
             );
         });
     }
@@ -680,6 +547,9 @@
         const liveCredits = getRowCredits(row, map);
         const liveSchedule = canonicalSchedule(time);
         const configuredSchedule = canonicalSchedule(target.time);
+        const capacity = readCreditNumber(tds[map.capacity]?.textContent);
+        const enrolled = readCreditNumber(tds[map.enrolled]?.textContent);
+        const groups = row.querySelectorAll("input[name$='$hdfSoLopBT'],input[name$='$hdfSoLopTH']");
 
         return (
             code === norm(target.code) &&
@@ -687,1047 +557,593 @@
             liveCredits != null &&
             liveCredits === Number(target.credits) &&
             liveSchedule != null &&
-            liveSchedule === configuredSchedule
+            liveSchedule === configuredSchedule &&
+            ((map.capacity == null && map.enrolled == null) ||
+                (Number.isInteger(capacity) && Number.isInteger(enrolled) && enrolled < capacity)) &&
+            Array.from(groups).every(group => readCreditNumber(group.value) === 0)
         );
     }
 
-    function targetOptionKey(target) {
-        return `${norm(target.code)}|${norm(target.cls)}|${norm(target.time)}`;
+    function checkboxEnabled(checkbox) {
+        return checkbox && !checkbox.disabled && !checkbox.matches?.(":disabled");
     }
 
-    // Find the combination that covers the most main targets across the complete
-    // timetable. Ties prefer credits, optional targets, then option order.
-    function buildSelectionPlan(courses, availableRows, occupiedSchedules, rejectedOptionKeys, creditBudget = Infinity) {
-        const mainCodes = new Set(MAIN_TARGET_COURSES.map(course => norm(course.code)));
+    function planScore(choices, credits, schedules, penalty) {
+        const days = new Map();
+        for (const { day, start, end } of schedules) {
+            const periods = ((1 << (end - start + 1)) - 1) << (start - 1);
+            days.set(day, (days.get(day) || 0) | periods);
+        }
+        let gaps = 0;
+        for (const periods of days.values()) {
+            const last = 32 - Math.clz32(periods);
+            const first = 32 - Math.clz32(periods & -periods);
+            for (let period = first; period <= last; period++) {
+                if (!(periods & (1 << (period - 1)))) gaps++;
+            }
+        }
+        const weekendDays = Number(days.has(7)) + Number(days.has(8));
+        return [choices.length, credits, -days.size, -weekendDays, -gaps, -penalty];
+    }
+
+    function buildSelectionPlan(courses, availableRows, occupiedSchedules, creditBudget) {
         const candidatesByCourse = courses.map(course => ({
             course,
             candidates: course.options.flatMap((option, preference) => {
-                const target = { ...course, ...option };
-                delete target.options;
-                const key = targetOptionKey(target);
-                if (rejectedOptionKeys.has(key)) return [];
-
-                const match = availableRows.find(({ row, map }) => rowMatchesTarget(row, map, target));
-                if (!match) return [];
-                const checkbox = match.row.querySelector("input[type='checkbox']");
-                if (!isOfficialRegistrationCheckbox(checkbox) || checkbox.disabled) return [];
-                return [{ target, checkbox, preference }];
+                const target = { code: course.code, credits: course.credits, ...option };
+                const matches = availableRows.filter(({ row, map }) =>
+                    rowMatchesTarget(row, map, target) &&
+                    checkboxEnabled(row.querySelector("input[type='checkbox']")) &&
+                    isPlannableCheckbox(row.querySelector("input[type='checkbox']"))
+                );
+                // Multiple actionable rows with the same published identity are ambiguous.
+                if (matches.length !== 1) return [];
+                return [{
+                    target,
+                    row: matches[0].row,
+                    map: matches[0].map,
+                    checkbox: matches[0].row.querySelector("input[type='checkbox']"),
+                    slots: parseTimeSlots(target.time),
+                    preference,
+                }];
             }),
         }));
 
-        let best = null;
-        const betterThanBest = score => {
-            if (!best) return true;
-            const current = [
-                score.mainCount,
-                score.mainCredits,
-                score.totalCount,
-                score.totalCredits,
-                -score.preferencePenalty,
-            ];
-            const previous = [
-                best.score.mainCount,
-                best.score.mainCredits,
-                best.score.totalCount,
-                best.score.totalCredits,
-                -best.score.preferencePenalty,
-            ];
-            for (let i = 0; i < current.length; i++) {
-                if (current[i] !== previous[i]) return current[i] > previous[i];
-            }
-            return false;
-        };
+        const occupied = occupiedSchedules.flatMap(item => parseTimeSlots(item.time));
+        const chosen = [];
+        let best = { choices: [], score: [-1] };
 
-        const visit = (index, choices, scheduledItems, score) => {
-            if (index >= candidatesByCourse.length) {
-                if (betterThanBest(score)) best = { choices: [...choices], score: { ...score } };
+        function visit(index, credits, penalty) {
+            if (chosen.length + courses.length - index < best.choices.length) return;
+            if (index === candidatesByCourse.length) {
+                const score = planScore(chosen, credits, occupied, penalty);
+                const difference = score.findIndex((value, i) => value !== best.score[i]);
+                if (difference !== -1 && score[difference] > best.score[difference]) {
+                    best = { choices: [...chosen], score };
+                }
                 return;
             }
 
             const { course, candidates } = candidatesByCourse[index];
-            const isMain = mainCodes.has(norm(course.code));
-            for (const candidate of candidates) {
-                if (conflictsWithAny(candidate.target.time, scheduledItems)) continue;
-                if (score.totalCredits + course.credits > creditBudget) continue;
-                choices.push(candidate);
-                visit(
-                    index + 1,
-                    choices,
-                    [...scheduledItems, candidate.target],
-                    {
-                        mainCount: score.mainCount + (isMain ? 1 : 0),
-                        mainCredits: score.mainCredits + (isMain ? course.credits : 0),
-                        totalCount: score.totalCount + 1,
-                        totalCredits: score.totalCredits + course.credits,
-                        preferencePenalty: score.preferencePenalty + candidate.preference,
-                    }
-                );
-                choices.pop();
+            if (credits + course.credits <= creditBudget) {
+                for (const candidate of candidates) {
+                    if (candidate.slots.some(slot => occupied.some(other => slotsOverlap(slot, other)))) continue;
+                    occupied.push(...candidate.slots);
+                    chosen.push(candidate);
+                    visit(index + 1, credits + course.credits, penalty + candidate.preference);
+                    chosen.pop();
+                    occupied.length -= candidate.slots.length;
+                }
             }
+            // Also model omissions so an incomplete preview shows the most feasible courses.
+            visit(index + 1, credits, penalty);
+        }
 
-            // Allow omission so the planner can maximize coverage when options are full or conflicting.
-            visit(index + 1, choices, scheduledItems, score);
-        };
-
-        visit(0, [], occupiedSchedules, {
-            mainCount: 0,
-            mainCredits: 0,
-            totalCount: 0,
-            totalCredits: 0,
-            preferencePenalty: 0,
-        });
-        return best?.choices || [];
+        visit(0, 0, 0);
+        return best.choices;
     }
 
     function selectTargets() {
-        const {
-            done,
-            occupiedSchedules,
-            registeredCredits,
-            creditLimit,
-            registeredCreditsKnown,
-        } = getAlreadyRegisteredState();
-        const leftCourses = TARGET_COURSES.filter(course => !done.has(norm(course.code)));
-        const commonState = { done, leftCourses, registeredCredits, creditLimit };
+        const state = getAlreadyRegisteredState();
+        const leftCourses = MAIN_TARGET_COURSES.filter(course => !state.done.has(course.code));
+        const base = { ...state, leftCourses, selected: [], candidates: [] };
+        if (!state.registeredCreditsKnown) return { ...base, status: "unknown_registered_credits" };
+        if (!state.registeredSchedulesKnown) return { ...base, status: "unknown_registered_schedule" };
+        if (!leftCourses.length) return { ...base, status: "all_done" };
 
-        if (!leftCourses.length) {
-            localStorage.setItem(STOP_KEY, "1");
-            return { ...commonState, selected: [], unexpectedChecked: [], rejectedTargets: [], status: "all_done" };
-        }
-
-        if (!registeredCreditsKnown) {
-            return {
-                ...commonState,
-                selected: [],
-                unexpectedChecked: [],
-                rejectedTargets: [],
-                status: "unknown_registered_credits",
-            };
-        }
-
-        const allowedTables = findAllowedCourseTables();
-        if (!allowedTables.length) {
-            return {
-                ...commonState,
-                selected: [],
-                unexpectedChecked: [],
-                rejectedTargets: [],
-                status: "no_active_table",
-            };
-        }
-
-        const availableRows = allowedTables.flatMap(({ table, map }) =>
+        const tables = findAllowedCourseTables();
+        if (!tables.length) return { ...base, status: "no_active_table" };
+        const availableRows = tables.flatMap(({ table, map }) =>
             getRowsFromTable(table).map(row => ({ row, map }))
         );
-        const selected = [];
-        const rejectedOptionKeys = new Set();
-        const rejectedTargetsByKey = new Map();
-        let pendingCourses = [...leftCourses];
-        const remainingTargetCredits = leftCourses.reduce((sum, course) => sum + course.credits, 0);
-        const creditLimited = remainingTargetCredits > Math.max(0, creditLimit - registeredCredits);
-
-        const rollbackScriptSelections = () => {
-            for (const item of [...selected].reverse()) {
-                if (!item.clickedByScript || !item.checkbox.checked) continue;
-                item.checkbox.click();
-                if (item.checkbox.checked) {
-                    log("The checkbox could not be rolled back; retain it as a fixed constraint:", item.target);
-                }
-            }
-
-            const fixedSelections = selected.filter(item => item.checkbox.checked);
-            selected.length = 0;
-            selected.push(...fixedSelections);
-            const fixedCodes = new Set(selected.map(item => norm(item.target.code)));
-            pendingCourses = leftCourses.filter(course => !fixedCodes.has(norm(course.code)));
-        };
-
-        // If the portal rejects an option, roll back unsubmitted script selections,
-        // exclude the rejected option, and rebuild the global plan.
-        while (pendingCourses.length) {
-            const fixedCredits = selected.reduce((sum, item) => sum + item.target.credits, 0);
-            const creditBudget = Math.max(0, creditLimit - registeredCredits - fixedCredits);
-            const plan = buildSelectionPlan(
-                pendingCourses,
-                availableRows,
-                [...occupiedSchedules, ...selected.map(item => item.target)],
-                rejectedOptionKeys,
-                creditBudget
-            );
-            if (!plan.length) break;
-
-            let portalRejected = false;
-            for (const candidate of plan) {
-                const { target, checkbox } = candidate;
-                const clickedByScript = !checkbox.checked;
-                if (!checkbox.checked) {
-                    checkbox.click();
-                    if (!checkbox.checked) {
-                        const rejectedKey = targetOptionKey(target);
-                        rejectedOptionKeys.add(rejectedKey);
-                        rejectedTargetsByKey.set(rejectedKey, target);
-                        log("The portal rejected an option; roll back and rebuild the global plan:", target);
-                        portalRejected = true;
-                        break;
-                    }
-                }
-
-                selected.push({ target, checkbox, clickedByScript });
-                pendingCourses = pendingCourses.filter(course => norm(course.code) !== norm(target.code));
-            }
-
-            if (portalRejected) {
-                rollbackScriptSelections();
-                continue;
-            }
-
-            // The plan was applied; remaining courses have no valid combination.
-            break;
-        }
-
-        const selectedCheckboxes = new Set(selected.map(item => item.checkbox));
-        const unexpectedChecked = availableRows
-            .map(({ row }) => row.querySelector("input[type='checkbox']"))
-            .filter(checkbox => checkbox?.checked && !selectedCheckboxes.has(checkbox));
-
-        const pendingCodes = new Set(pendingCourses.map(course => norm(course.code)));
-        const unresolvedRejectedTargets = [...rejectedTargetsByKey.values()]
-            .filter(target => pendingCodes.has(norm(target.code)));
-        const status = unresolvedRejectedTargets.length
-            ? "portal_rejected"
-            : creditLimited
+        const candidates = buildSelectionPlan(leftCourses, availableRows, state.occupiedSchedules, state.creditBudget);
+        const selected = candidates.map(candidate => candidate.target);
+        const neededCredits = leftCourses.reduce((sum, course) => sum + course.credits, 0);
+        const status = checkedRegistrationBoxes().length
+            ? "manual_selection"
+            : neededCredits > state.creditBudget
                 ? "credit_limited"
-                : selected.length
-                    ? "ok"
-                    : "no_match_yet";
-
-        return {
-            ...commonState,
-            selected: selected.map(item => item.target),
-            unexpectedChecked,
-            rejectedTargets: unresolvedRejectedTargets,
-            status,
-        };
+                : selected.length < leftCourses.length
+                    ? "incomplete_main_plan"
+                    : "ok";
+        return { ...base, candidates, selected, status };
     }
 
-    // ==== SUBMIT ====
+    // ==== REGISTRATION AND RECEIPT ====
+    const REGISTER_BUTTON_ID = "ctl00_ContentPlaceHolder1_ViewThongTinDangKy1_btnDangKy";
+    const REGISTRATION_CONFIRMATION = "Bạn thực sự muốn đăng ký những lớp đã chọn?";
+
     function findRegisterButton() {
-        // Full-auto may use only the verified official ID. If the portal DOM changes,
-        // stop instead of guessing a control from its label.
-        return document.getElementById(
-            "ctl00_ContentPlaceHolder1_ViewThongTinDangKy1_btnDangKy"
+        const button = document.getElementById(REGISTER_BUTTON_ID);
+        return checkboxEnabled(button) && button.type === "submit" && button.form &&
+            button.getClientRects().length > 0 && window.getComputedStyle(button).visibility === "visible"
+            ? button : null;
+    }
+
+    function hasNativeRegistrationHandler(button) {
+        const form = button.form;
+        const action = sameOriginPortalUrl(form.getAttribute("action") || location.href, REGISTRATION_PATH);
+        return Boolean(action) && form.getAttribute("method")?.toLowerCase() === "post" &&
+            !form.getAttribute("target") && !button.getAttribute("formtarget") &&
+            !button.getAttribute("formaction") && !button.getAttribute("formmethod") &&
+            /^return\s+checkBeforeInsert\s*\(\s*\)\s*;?$/.test(button.getAttribute("onclick")?.trim() || "");
+    }
+
+    function readRegistrationAttempt() {
+        try {
+            const shared = typeof GM_getValue === "function" ? GM_getValue(ATTEMPT_KEY, null) : null;
+            const raw = shared ?? localStorage.getItem(ATTEMPT_KEY);
+            if (!raw) return null;
+            const attempt = JSON.parse(raw);
+            return Array.isArray(attempt?.sections) && attempt.sections.length &&
+                attempt.sections.every(section => typeof section === "string") ? attempt : {};
+        } catch {
+            return {};
+        }
+    }
+
+    function saveRegistrationAttempt(sections) {
+        const receipt = JSON.stringify({ sections, at: Date.now() });
+        if (typeof GM_getValue === "function" && typeof GM_setValue === "function") {
+            GM_setValue(ATTEMPT_KEY, receipt);
+        } else {
+            localStorage.setItem(ATTEMPT_KEY, receipt);
+        }
+        if (JSON.stringify(readRegistrationAttempt()) !== receipt) throw new Error("Receipt write could not be verified.");
+    }
+
+    function clearRegistrationAttempt() {
+        if (typeof GM_getValue === "function" && typeof GM_deleteValue === "function") {
+            GM_deleteValue(ATTEMPT_KEY);
+        }
+        localStorage.removeItem(ATTEMPT_KEY);
+    }
+
+    function sectionKey({ code, cls, time }) {
+        return [norm(code), norm(cls), canonicalSchedule(time)].join("|");
+    }
+
+    function registrationBlockReason() {
+        if (!isLivePortalOrigin()) return "dry_run";
+        if (CONFIG_ERRORS.length) return "invalid_config";
+        if (hasDKHPCaptchaGate()) return "captcha_required";
+        if (!isRegistrationOpen()) return "window_closed";
+        if (!hasExpectedPortalTerm()) return "unverified_term";
+        const button = findRegisterButton();
+        if (!button) return "register_unavailable";
+        if (!hasNativeRegistrationHandler(button)) return "confirmation_unavailable";
+        return null;
+    }
+
+    function selectionIsIntact(button, candidates) {
+        const checked = new Set(checkedRegistrationBoxes());
+        return checked.size === candidates.length && candidates.every(({ row, map, checkbox, target }) =>
+            checked.has(checkbox) && checkboxEnabled(checkbox) &&
+            checkbox.form === button.form && rowMatchesTarget(row, map, target)
         );
     }
 
-    // Remove only the leave-page guard; preserve portal alerts so errors remain visible.
-    function clearBeforeUnloadGuard() {
-        try { pageWindow.onbeforeunload = null; } catch (e) { }
-    }
+    function submitSelected(button, candidates) {
+        let status = "portal_declined";
+        let confirmations = 0;
+        let accepted = false;
+        let submitEvent;
+        const form = button.form;
+        const confirm = pageWindow.confirm;
+        if (typeof confirm !== "function") return "confirmation_unavailable";
 
-    function submitPlanSignature(selected) {
-        return selected
-            .map(item => `${norm(item.code)}|${norm(item.cls)}|${norm(item.time)}`)
-            .sort()
-            .join(";");
-    }
-
-    function readSubmitAttemptState() {
-        try {
-            const state = JSON.parse(localStorage.getItem(SUBMIT_ATTEMPT_KEY) || "null");
-            return state && typeof state === "object" ? state : null;
-        } catch (e) {
-            return null;
-        }
-    }
-
-    function getSubmitRetryDecision(selected, now = Date.now()) {
-        const signature = submitPlanSignature(selected);
-        const state = readSubmitAttemptState();
-        const sameActivePlan = state?.signature === signature &&
-            Number.isFinite(Number(state.count)) &&
-            Number.isFinite(Number(state.lastAt)) &&
-            now >= Number(state.lastAt) &&
-            now - Number(state.lastAt) <= SUBMIT_ATTEMPT_RESET_MS;
-
-        if (!sameActivePlan) {
-            return { status: "ready", signature, count: 0, attempt: 1, remainingMs: 0 };
-        }
-
-        const count = Number(state.count);
-        if (count >= SUBMIT_MAX_ATTEMPTS) {
-            return { status: "blocked", signature, count, attempt: count + 1, remainingMs: 0 };
-        }
-
-        const retryDelaySec = SUBMIT_RETRY_DELAYS_SEC[Math.min(
-            count,
-            SUBMIT_RETRY_DELAYS_SEC.length - 1
-        )];
-        const remainingMs = retryDelaySec * 1000 - (now - Number(state.lastAt));
-        return remainingMs > 0
-            ? { status: "cooldown", signature, count, attempt: count + 1, remainingMs }
-            : { status: "ready", signature, count, attempt: count + 1, remainingMs: 0 };
-    }
-
-    function recordSubmitAttempt(selected, now = Date.now()) {
-        const decision = getSubmitRetryDecision(selected, now);
-        const nextState = {
-            signature: decision.signature,
-            count: Math.min(decision.count + 1, SUBMIT_MAX_ATTEMPTS),
-            lastAt: now,
+        const canSubmit = () => {
+            const state = getAlreadyRegisteredState();
+            const credits = candidates.reduce((sum, { target }) => sum + target.credits, 0);
+            return findRegisterButton() === button && button.form === form &&
+                selectionIsIntact(button, candidates) && state.registeredSchedulesKnown && state.registeredCreditsKnown &&
+                credits <= state.creditBudget && candidates.every(({ target }) =>
+                    !state.done.has(target.code) && !state.occupiedSchedules.some(({ time }) =>
+                        schedulesConflict(time, target.time)));
         };
-        localStorage.setItem(SUBMIT_ATTEMPT_KEY, JSON.stringify(nextState));
-        localStorage.setItem(LAST_TICK_KEY, String(now));
-        return nextState;
-    }
-
-    function clearSubmitAttempts() {
-        localStorage.removeItem(SUBMIT_ATTEMPT_KEY);
-        localStorage.removeItem(LAST_TICK_KEY);
-    }
-
-    function clickRegistrationButton(btn) {
-        const originalConfirm = pageWindow.confirm;
-        let confirmWasScoped = false;
-
-        if (AUTO_CONFIRM_REGISTRATION && typeof originalConfirm === "function") {
+        // Answer only the known question synchronously raised by the native Register click.
+        // The student has already reviewed and explicitly approved the displayed batch.
+        const confirmRegistration = message => {
+            if (++confirmations !== 1 || message !== REGISTRATION_CONFIRMATION) {
+                status = accepted ? "ambiguous_submit" : "confirmation_unavailable";
+                return false;
+            }
+            const reason = registrationBlockReason();
+            if (reason || readRegistrationAttempt() || !canSubmit()) {
+                status = reason || "selection_changed";
+                return false;
+            }
             try {
-                pageWindow.confirm = message => {
-                    const text = norm(message);
-                    const isRegistrationPrompt =
-                        text.includes("THUC SU MUON DANG KY");
-                    if (isRegistrationPrompt) {
-                        log("Accepted the official portal registration confirmation.");
-                        return true;
-                    }
-                    return originalConfirm.call(pageWindow, message);
-                };
-                confirmWasScoped = pageWindow.confirm !== originalConfirm;
-            } catch (e) {
-                log("Automatic confirmation could not be scoped; the portal will ask manually.", e);
+                saveRegistrationAttempt(candidates.map(({ target }) => sectionKey(target)));
+            } catch {
+                status = "receipt_storage_unavailable";
+                return false;
             }
-        }
-
+            accepted = true;
+            // Any path that continues without a verified submit event still has a pending receipt.
+            status = "ambiguous_submit";
+            return true;
+        };
+        const onSubmit = event => {
+            if (accepted && confirmations === 1 && !submitEvent && event.submitter === button &&
+                !event.defaultPrevented && !registrationBlockReason() && canSubmit()) {
+                submitEvent = event;
+                return;
+            }
+            event.preventDefault();
+        };
         try {
-            btn.click();
+            pageWindow.confirm = confirmRegistration;
+            if (pageWindow.confirm !== confirmRegistration) return "confirmation_unavailable";
+            form.addEventListener("submit", onSubmit, true);
+            button.click();
+            if (submitEvent && !submitEvent.defaultPrevented) status = "submission_requested";
+        } catch {
+            if (!accepted && status === "portal_declined") status = "confirmation_unavailable";
         } finally {
-            if (confirmWasScoped) {
-                try { pageWindow.confirm = originalConfirm; } catch (e) { }
+            form.removeEventListener("submit", onSubmit, true);
+            if (pageWindow.confirm === confirmRegistration) pageWindow.confirm = confirm;
+        }
+        return status;
+    }
+
+    function registerPlannedCourses(expectedSections) {
+        const blocked = registrationBlockReason();
+        if (blocked) return { status: blocked };
+        if (readRegistrationAttempt()) return { status: "awaiting_receipt" };
+
+        const plan = selectTargets();
+        if (plan.status !== "ok") return plan;
+        const sections = plan.selected.map(sectionKey);
+        if (expectedSections && sections.join("\n") !== expectedSections.join("\n")) {
+            return { ...plan, status: "selection_changed" };
+        }
+
+        const button = findRegisterButton();
+        if (!button) return { ...plan, status: "register_unavailable" };
+        const clicked = [];
+        let status = "portal_rejected";
+        try {
+            for (const { checkbox } of plan.candidates) {
+                if (checkbox.checked || !checkboxEnabled(checkbox) || checkbox.form !== button.form) break;
+                clicked.push(checkbox);
+                checkbox.click();
+                if (!checkbox.checked) break;
+            }
+            if (selectionIsIntact(button, plan.candidates)) {
+                status = submitSelected(button, plan.candidates);
+            }
+        } finally {
+            if (!["submission_requested", "ambiguous_submit"].includes(status)) {
+                for (const checkbox of clicked.reverse()) {
+                    if (!checkbox.checked) continue;
+                    try { checkbox.click(); } catch { /* Verify the resulting selection below. */ }
+                }
+                if (clicked.some(checkbox => checkbox.checked)) status = "rollback_failed";
             }
         }
+        return { ...plan, status };
     }
 
-    function submitSelected(selected, unexpectedChecked) {
-        if (!selected.length) return false;
+    const REGISTRATION_MESSAGES = {
+        dry_run: "Open the official HCMUS portal to register.",
+        invalid_config: "The HK2 configuration failed validation.",
+        captcha_required: "Nhập CAPTCHA trên Portal và chọn Tiếp Tục.",
+        window_closed: "Initial window: 10 Dec 09:00 to 11 Dec 21:00. Adjustment: 7 Jan 09:00 to 8 Jan 21:00 (Vietnam time).",
+        unverified_term: "The active registration page must show academic year 26-27 and Semester 2.",
+        register_unavailable: "The university’s Register button is unavailable. Re-enter the module if its session expired.",
+        confirmation_unavailable: "The Portal’s registration confirmation could not be verified. Review the native registration controls.",
+        awaiting_receipt: "Check Kết quả ĐKHP for 26-27 / 2 before clearing this attempt.",
+        submission_requested: "Registration was sent through the Portal form. Check Kết quả ĐKHP for the outcome.",
+        ambiguous_submit: "Check Kết quả ĐKHP before repeating the submission.",
+        portal_declined: "The portal canceled or declined the submission. Review its message.",
+        receipt_storage_unavailable: "Browser storage could not record the attempt. The form was stopped.",
+        unknown_registered_credits: "The registered-credit total could not be verified.",
+        unknown_registered_schedule: "The full timetable of existing registrations could not be verified.",
+        no_active_table: "The eligible-class tables have no selectable rows.",
+        incomplete_main_plan: "No complete plan is available. Check unlisted or changed sections and required lab/exercise groups in the portal.",
+        credit_limited: "The remaining targets exceed the verified credit budget.",
+        portal_rejected: "A planned class could not be selected. Review the portal’s eligibility message.",
+        manual_selection: "Your existing selections were preserved. Clear them to apply the displayed plan.",
+        rollback_failed: "Review the checked boxes in the portal before taking another action.",
+        selection_changed: "The displayed timetable changed. Review the refreshed plan before registering.",
+        all_done: "The portal lists every configured course as registered.",
+    };
 
-        const lines = selected.map(x => `${x.code} - ${x.cls} - ${x.time}`).join("\n");
-
-        if (!AUTO_SUBMIT) {
-            // Stop recovery reloads so the user has time to review and submit manually.
-            reloadScheduled = true;
-            setBadge(
-                "Selection complete. AUTO_SUBMIT=false, so Register was not clicked.\n\n" +
-                lines +
-                (unexpectedChecked.length
-                    ? `\n\n${unexpectedChecked.length} additional checkbox(es) were selected manually.`
-                    : "") +
-                `\n\nAll 24 offered codes are accounted for: ${MAIN_TARGET_COURSES.length} targets/${TARGET_TOTAL_CREDITS} credits; ` +
-                `${PASSED_OPEN_CODES.length} completed courses; 2 graduation alternatives excluded.` +
-                "\nAutomatic reload is paused. Review and submit manually, or set AUTO_SUBMIT=true."
-            );
-            return true;
-        }
-
-        if (unexpectedChecked.length) {
-            reloadScheduled = true;
-            setBadge(
-                `Automatic submission stopped: ${unexpectedChecked.length} non-target checkbox(es) are selected.\n` +
-                "Clear non-target selections, then reload."
-            );
-            return true;
-        }
-
-        if (!isLivePortalOrigin()) {
-            reloadScheduled = true;
-            setBadge(
-                "DRY-RUN: this is not an official HTTPS portal origin.\n" +
-                "The script will not register, confirm, or send a form post."
-            );
-            return true;
-        }
-
-        const retry = getSubmitRetryDecision(selected);
-        if (retry.status === "blocked") {
-            reloadScheduled = true;
-            setBadge(
-                `The same combination reached the ${SUBMIT_MAX_ATTEMPTS}-attempt limit without portal confirmation.\n` +
-                "Submission and reload are stopped to prevent repetition. Inspect the portal before selecting Reset."
-            );
-            return true;
-        }
-        if (retry.status === "cooldown") {
-            const waitSec = Math.max(1, Math.ceil(retry.remainingMs / 1000));
-            scheduleReload(
-                `Waiting for backoff before submit attempt ${retry.attempt}/${SUBMIT_MAX_ATTEMPTS}.`,
-                waitSec
-            );
-            return true;
-        }
-
-        clearBeforeUnloadGuard();
-
-        const btn = findRegisterButton();
-        if (!btn) {
-            setBadge("Selection complete, but the exact Register button was not found. Submit manually.\n\n" + lines);
-            // Retain the recovery cycle so a later page state can be inspected.
-            scheduleReload("The exact Register button was not found.", POST_SUBMIT_RELOAD_SEC);
-            return true;
-        }
-
-        const attemptState = recordSubmitAttempt(selected);
-        setBadge(
-            `Selection complete. Clicking Register (attempt ${attemptState.count}/${SUBMIT_MAX_ATTEMPTS})` +
-            (AUTO_CONFIRM_REGISTRATION ? " with scoped confirmation" : "") +
-            ":\n\n" + lines
-        );
-
-        try {
-            clickRegistrationButton(btn);
-        } catch (e) {
-            log("Register click threw; no postback is inferred in fail-closed mode:", e);
-            const reason =
-                "The Register click failed; portal receipt cannot be confirmed.\n" +
-                "The backoff state is preserved for the next inspection.";
-            setBadge(reason);
-            scheduleReload(reason, POST_SUBMIT_RELOAD_SEC);
-            return true;
-        }
-
-        // Recovery reload if the postback does not trigger a natural navigation.
-        scheduleReload("Register was clicked. Waiting for portal state confirmation.", POST_SUBMIT_RELOAD_SEC);
-        return true;
+    function describeCourses(options) {
+        return [...options].sort((a, b) => {
+            const first = parseTimeSlots(a.time)[0];
+            const second = parseTimeSlots(b.time)[0];
+            return first.day - second.day || first.start - second.start;
+        }).map(item => [item.code, item.cls, item.time].join(" · ")).join("\n");
     }
 
-    // ==== PAGE DETECTION ====
-    function isOnLoginPage() {
-        if (/Login\.aspx/i.test(location.pathname)) return true;
-        if (document.getElementById("ctl00_ContentPlaceHolder1_txtPassword")) return true;
-        const t = norm(document.title || "");
-        return t.includes("DANG NHAP") && t.includes("HCMUS");
+    function renderRegistrationPanel(notice) {
+        const resultsButton = makeButton("Official results", () => {
+            location.assign("/SinhVien.aspx?pid=212");
+        });
+        const captchaInput = document.getElementById(DKHP_CAPTCHA_INPUT_ID);
+        const portalControls = captchaInput
+            ? [makeButton("Go to CAPTCHA", () => captchaInput.focus()), resultsButton]
+            : [resultsButton];
+        const verifiedTerm = hasExpectedPortalTerm();
+        const portalState = verifiedTerm ? getAlreadyRegisteredState() : null;
+        const attempt = readRegistrationAttempt();
+        const attemptConfirmed = attempt?.sections && portalState &&
+            attempt.sections.every(section => portalState.registeredSections.has(section));
+
+        if (attemptConfirmed) {
+            try { clearRegistrationAttempt(); } catch { /* Results still confirm the sections. */ }
+            setBadge("The registered-class table matches the submitted sections. Review the official results.");
+            setControls(...portalControls);
+            return;
+        }
+
+        if (attempt) {
+            const clearAttempt = makeButton("Clear attempt", () => {
+                if (!window.confirm("Have you checked Kết quả ĐKHP for Semester 2, 2026–2027?")) return;
+                try {
+                    clearRegistrationAttempt();
+                } catch {
+                    setBadge(REGISTRATION_MESSAGES.receipt_storage_unavailable);
+                    return;
+                }
+                renderRegistrationPanel();
+            });
+            setBadge([notice, REGISTRATION_MESSAGES.awaiting_receipt].filter(Boolean).join("\n"));
+            setControls(...portalControls, clearAttempt);
+            return;
+        }
+
+        const blocked = registrationBlockReason();
+        const plan = blocked ? null : selectTargets();
+        const summary = "10 target courses · 16 credits. ETC10018 and ETC10190 were absent from the Semester 2 catalog.";
+        const details = plan && plan.status !== "all_done"
+            ? plan.selected
+            : MAIN_TARGET_COURSES.map(course => ({ code: course.code, ...course.options[0] }));
+        const missing = plan?.leftCourses.filter(course => !plan.selected.some(item => item.code === course.code));
+        const stateText = [
+            summary,
+            notice,
+            REGISTRATION_MESSAGES[blocked || plan?.status],
+            portalState ? "Portal registrations " + portalState.done.size + "/10 · " +
+                portalState.creditBudget + " credits available under the applicable limits." : "",
+            missing?.length ? "Outside this preview: " + missing.map(course => course.code).join(", ") : "",
+        ].filter(Boolean).join("\n");
+
+        const preview = makeButton("Preview", () => {
+            setBadge([stateText, describeCourses(details)].filter(Boolean).join("\n\n"));
+            preview.disabled = true;
+        });
+        const register = makeButton("Register planned courses and confirm", async event => {
+            if (!event.isTrusted || register.disabled || plan?.status !== "ok") return;
+            register.disabled = true;
+            const perform = () => registerPlannedCourses(plan.selected.map(sectionKey));
+            let result;
+            try {
+                result = navigator.locks
+                    ? await navigator.locks.request(ATTEMPT_KEY, perform)
+                    : perform();
+            } catch {
+                result = { status: "selection_changed" };
+            }
+            renderRegistrationPanel(REGISTRATION_MESSAGES[result.status]);
+        }, true);
+        register.disabled = plan?.status !== "ok";
+        // Display the exact actionable plan before offering the registration button.
+        const contents = plan?.status === "ok"
+            ? [stateText, describeCourses(details), "This button submits these exact sections and answers the Portal’s registration confirmation."]
+            : [stateText];
+        if (plan?.status === "ok") preview.disabled = true;
+        setBadge(contents.filter(Boolean).join("\n\n"));
+        const review = makeButton("Review live plan", () => renderRegistrationPanel());
+        setControls(register, preview, review, ...portalControls);
     }
 
-    function isOnDKHPPage() {
-        if (/DangKyHocPhan\.aspx/i.test(location.pathname)) return true;
-        if (document.getElementById("ctl00_ContentPlaceHolder1_ViewThongTinDangKy1_btnDangKy")) return true;
-        return hasDKHPCaptchaGate();
-    }
+    // ==== PORTAL PAGES ====
+    const USERNAME_ID = "ctl00_ContentPlaceHolder1_txtUsername";
+    const PASSWORD_ID = "ctl00_ContentPlaceHolder1_txtPassword";
+    const LOGIN_ID = "ctl00_ContentPlaceHolder1_btnLogin";
+    const DKHP_CAPTCHA_INPUT_ID = "ctl00_ContentPlaceHolder1_txtCaptcha";
+    const observedLoginForms = new WeakSet();
+    let captchaObserver;
 
-    // The registration page has two states: the image-CAPTCHA gate and the class
-    // table. All three CAPTCHA elements indicate that the gate is still active.
     function hasDKHPCaptchaGate() {
-        return !!(
-            document.getElementById("ctl00_ContentPlaceHolder1_txtCaptcha") &&
-            document.getElementById("ctl00_ContentPlaceHolder1_imgCaptcha") &&
+        return Boolean(
+            document.getElementById(DKHP_CAPTCHA_INPUT_ID) ||
+            document.getElementById("ctl00_ContentPlaceHolder1_imgCaptcha") ||
             document.getElementById("ctl00_ContentPlaceHolder1_btnVaoDKHP")
         );
     }
 
-    let dkhpCaptchaContinueTimerId = null;
-    function cancelDkhpCaptchaAutoContinue() {
-        if (dkhpCaptchaContinueTimerId != null) {
-            clearTimeout(dkhpCaptchaContinueTimerId);
-            dkhpCaptchaContinueTimerId = null;
-        }
-    }
-
-    function armDKHPCaptchaAutoContinue() {
-        if (
-            !AUTO_DKHP_CAPTCHA_CONTINUE ||
-            !isLivePortalOrigin() ||
-            localStorage.getItem(STOP_KEY) === "1"
-        ) return false;
-
-        const input = document.getElementById("ctl00_ContentPlaceHolder1_txtCaptcha");
-        const button = document.getElementById("ctl00_ContentPlaceHolder1_btnVaoDKHP");
-        if (!input || !button) return false;
-        if (input._hcmusAutoContinueHooked) return true;
-        input._hcmusAutoContinueHooked = true;
-
-        let submitted = false;
-
-        button.addEventListener("click", () => {
-            submitted = true;
-            cancelDkhpCaptchaAutoContinue();
-        }, true);
-
-        input.addEventListener("input", () => {
-            cancelDkhpCaptchaAutoContinue();
-            if (submitted) return;
-
-            const snapshot = String(input.value || "").trim();
-            if (snapshot.length < DKHP_CAPTCHA_MIN_CHARS) return;
-
-            dkhpCaptchaContinueTimerId = setTimeout(() => {
-                dkhpCaptchaContinueTimerId = null;
-                if (localStorage.getItem(STOP_KEY) === "1" || !isLivePortalOrigin()) return;
-                if (submitted || String(input.value || "").trim() !== snapshot) return;
-                submitted = true;
-                clearBeforeUnloadGuard();
-                button.click();
-            }, DKHP_CAPTCHA_IDLE_MS);
-        });
-
-        return true;
-    }
-
-    // ==== CREDS STORE ====
-    function normalizeCreds(value) {
-        let parsed = value;
-        if (typeof parsed === "string") {
-            try { parsed = JSON.parse(parsed); } catch (e) { return null; }
-        }
-        if (!parsed || typeof parsed !== "object") return null;
-        const u = String(parsed.u || "").trim();
-        const p = String(parsed.p || "");
-        return u && p ? { u, p } : null;
-    }
-
-    function getCreds() {
-        if (typeof GM_getValue !== "function") {
-            log("GM_getValue is unavailable; per-origin credentials are not used as fallback.");
-            return null;
-        }
-
+    function clearLegacyCredentials() {
+        let extensionCleared = false;
+        let siteCleared = false;
         try {
-            const shared = normalizeCreds(GM_getValue(CREDS_KEY, null));
-            if (shared) {
-                localStorage.removeItem(CREDS_KEY);
-                return shared;
-            }
-        } catch (e) {
-            log("Tampermonkey storage could not be read; credential filling is stopped.", e);
-            return null;
-        }
-
-        const legacy = normalizeCreds(localStorage.getItem(CREDS_KEY));
-        if (legacy) {
-            if (typeof GM_setValue !== "function") {
-                log("Legacy credentials cannot be migrated because GM_setValue is unavailable.");
-                return null;
-            }
-            try {
-                GM_setValue(CREDS_KEY, legacy);
-                localStorage.removeItem(CREDS_KEY);
-                return legacy;
-            } catch (e) {
-                log("Legacy credentials could not be migrated to Tampermonkey storage.", e);
-                return null;
-            }
-        }
-        return null;
-    }
-
-    function setCreds(u, p) {
-        const creds = normalizeCreds({ u, p });
-        if (!creds) return "invalid";
-        if (typeof GM_setValue !== "function") {
-            log("GM_setValue is unavailable; no per-origin storage fallback is used.");
-            return "storage_error";
-        }
-        try {
-            GM_setValue(CREDS_KEY, creds);
-            localStorage.removeItem(CREDS_KEY);
-            return "ok";
-        } catch (e) {
-            log("Tampermonkey storage write failed; credentials were not saved.", e);
-            return "storage_error";
-        }
-    }
-
-    function getCredsSaveErrorMessage(status) {
-        if (status === "invalid") {
-            return "Username and password cannot be empty.";
-        }
-        if (status === "storage_error") {
-            return "Shared credentials were not saved. Check Tampermonkey storage permissions and try again.";
-        }
-        return "";
-    }
-
-    function clearCreds() {
-        let sharedDeleted = false;
-        if (typeof GM_deleteValue !== "function") {
-            log("GM_deleteValue is unavailable; shared-credential deletion cannot be confirmed.");
-        } else {
-            try {
+            if (typeof GM_deleteValue === "function") {
                 GM_deleteValue(CREDS_KEY);
-                sharedDeleted = true;
-            } catch (e) {
-                log("Tampermonkey credentials could not be deleted.", e);
+                extensionCleared = true;
             }
-        }
-        localStorage.removeItem(CREDS_KEY);
-        return sharedDeleted;
-    }
-
-    // ==== LOGIN FLOW ====
-    function fillLoginForm(creds) {
-        const u = document.getElementById("ctl00_ContentPlaceHolder1_txtUsername");
-        const p = document.getElementById("ctl00_ContentPlaceHolder1_txtPassword");
-        if (!u || !p) return false;
-
-        // Fill only empty fields so recent manual input is never overwritten.
-        if (!u.value) {
-            u.value = creds.u;
-            u.dispatchEvent(new Event("input", { bubbles: true }));
-            u.dispatchEvent(new Event("change", { bubbles: true }));
-        }
-        if (!p.value) {
-            p.value = creds.p;
-            p.dispatchEvent(new Event("input", { bubbles: true }));
-            p.dispatchEvent(new Event("change", { bubbles: true }));
-        }
-        return true;
-    }
-
-    function getCaptchaToken() {
+        } catch { /* The browser page store can still be cleared. */ }
         try {
-            if (pageWindow.grecaptcha?.getResponse) {
-                const response = pageWindow.grecaptcha.getResponse() || "";
-                if (response) return response;
-            }
-        } catch (e) { }
-        const ta = document.getElementById("g-recaptcha-response") ||
-            document.querySelector?.("textarea[name='g-recaptcha-response']");
-        return ta ? (ta.value || "") : "";
+            localStorage.removeItem(CREDS_KEY);
+            siteCleared = true;
+        } catch { /* Report any failure without reading the values. */ }
+        return extensionCleared && siteCleared;
     }
 
-    function markJustLoggedIn() {
-        localStorage.setItem(JUST_LOGGED_IN_KEY, String(Date.now()));
-    }
-
-    let captchaWatcherStarted = false;
-    let captchaWatcherIntervalId = null;
-    let captchaLoginTimeoutId = null;
-    let loginRetryTimeoutId = null;
-    function cancelCaptchaWatcher() {
-        if (captchaWatcherIntervalId != null) clearInterval(captchaWatcherIntervalId);
-        if (captchaLoginTimeoutId != null) clearTimeout(captchaLoginTimeoutId);
-        if (loginRetryTimeoutId != null) clearTimeout(loginRetryTimeoutId);
-        captchaWatcherIntervalId = null;
-        captchaLoginTimeoutId = null;
-        loginRetryTimeoutId = null;
-        captchaWatcherStarted = false;
-    }
-
-    function hookManualLoginClick() {
-        const btn = document.getElementById("ctl00_ContentPlaceHolder1_btnLogin");
-        if (!btn || btn._hcmusHooked) return;
-        btn._hcmusHooked = true;
-        // A manual click cancels pending watchers and prevents a duplicate login.
-        btn.addEventListener("click", () => {
-            cancelCaptchaWatcher();
-            markJustLoggedIn();
+    function renderLoginPanel(username, password, login) {
+        username.setAttribute("autocomplete", "username");
+        password.setAttribute("autocomplete", "current-password");
+        const status = "Use the Portal’s sign-in form and complete reCAPTCHA. A successful sign-in opens course registration from the authenticated dashboard.";
+        const credentials = makeButton("Credentials", () => {
+            setBadge("Enter your student username and password in the portal form or choose a saved account from Edge Password Manager.");
+            username.focus();
+        });
+        const loginForm = makeButton("Log in with Portal", event => {
+            if (!event.isTrusted || !checkboxEnabled(login) || !login.getClientRects().length) return;
+            login.focus();
+            login.click();
         }, true);
+        loginForm.disabled = !checkboxEnabled(login);
+        const clear = makeButton("Delete legacy credentials", () => {
+            setBadge(clearLegacyCredentials()
+                ? "Removed the old script’s credentials from Tampermonkey and this portal host."
+                : "Legacy credential cleanup could not be verified.");
+        });
+        setBadge(status);
+        setControls(credentials, loginForm, clear);
     }
 
-    function waitForCaptchaAndSubmit() {
-        if (!isLivePortalOrigin() || localStorage.getItem(STOP_KEY) === "1") return;
-        if (captchaWatcherStarted) return;
-        captchaWatcherStarted = true;
-        const start = Date.now();
-        const maxMs = CAPTCHA_WAIT_MAX_MIN * 60 * 1000;
-
-        const iv = setInterval(() => {
-            if (localStorage.getItem(STOP_KEY) === "1" || !isLivePortalOrigin()) {
-                cancelCaptchaWatcher();
-                return;
-            }
-            if (Date.now() - start > maxMs) {
-                cancelCaptchaWatcher();
-                setBadge("CAPTCHA wait expired. Complete CAPTCHA and select Login manually.");
-                return;
-            }
-            const tok = getCaptchaToken();
-            if (tok && tok.length > 10) {
-                const username = document.getElementById("ctl00_ContentPlaceHolder1_txtUsername");
-                const password = document.getElementById("ctl00_ContentPlaceHolder1_txtPassword");
-                if (!username?.value?.trim() || !password?.value) {
-                    setBadge("CAPTCHA is complete, but username or password is missing.");
-                    return;
-                }
-
-                const btn = document.getElementById("ctl00_ContentPlaceHolder1_btnLogin");
-                if (!btn) {
-                    cancelCaptchaWatcher();
-                    setBadge("CAPTCHA is complete, but the exact Login button was not found.");
-                    return;
-                }
-                clearInterval(iv);
-                captchaWatcherIntervalId = null;
-                setBadge("CAPTCHA complete. Selecting Login...");
-                captchaLoginTimeoutId = setTimeout(() => {
-                    captchaLoginTimeoutId = null;
-                    if (localStorage.getItem(STOP_KEY) === "1" || !isLivePortalOrigin()) {
-                        cancelCaptchaWatcher();
-                        return;
-                    }
-                    btn.click();
-                }, 200);
-            }
-        }, CAPTCHA_POLL_MS);
-        captchaWatcherIntervalId = iv;
+    function observeNativeLogin(login) {
+        if (typeof GM_setValue !== "function" || observedLoginForms.has(login.form)) return;
+        observedLoginForms.add(login.form);
+        login.form.addEventListener("submit", event => {
+            if (event.defaultPrevented || event.submitter !== login) return;
+            try {
+                // A short-lived timestamp travels across official portal hosts. No form data is read.
+                GM_setValue(REGISTRATION_INTENT_KEY, Date.now());
+            } catch { /* Native sign-in and the dashboard shortcut remain available. */ }
+        });
     }
 
-    function makeLoginPanel(creds) {
-        makeBadge();
-        const t = document.getElementById("hcmus-auto-dkhp-badge-text");
-        if (!t) return;
+    function takeRegistrationIntent() {
+        if (typeof GM_getValue !== "function" || typeof GM_deleteValue !== "function") return false;
+        try {
+            const timestamp = GM_getValue(REGISTRATION_INTENT_KEY, null);
+            if (timestamp === null) return false;
+            GM_deleteValue(REGISTRATION_INTENT_KEY);
+            const age = Date.now() - timestamp;
+            return Number.isSafeInteger(timestamp) && age >= 0 && age < REGISTRATION_INTENT_MS;
+        } catch {
+            return false;
+        }
+    }
 
-        t.innerHTML = "";
-        const title = document.createElement("div");
-        title.style.fontWeight = "bold";
-        title.style.marginBottom = "6px";
-        title.textContent = !AUTO_LOGIN
-            ? "Auto-login: disabled"
-            : creds
-                ? "Auto-login: credentials available"
-                : "Auto-login: no saved credentials";
-        t.appendChild(title);
+    function sameOriginPortalUrl(href, pathname) {
+        if (!href) return null;
+        try {
+            const url = new URL(href, location.href);
+            return url.origin === location.origin && url.pathname.toLowerCase() === pathname.toLowerCase() &&
+                !url.username && !url.password ? url : null;
+        } catch {
+            return null;
+        }
+    }
 
-        const info = document.createElement("div");
-        info.style.fontSize = "12px";
-        info.style.color = "#555";
-        info.textContent = !AUTO_LOGIN
-            ? "Enable AUTO_LOGIN in the configuration to use this feature."
-            : creds
-                ? `User: ${creds.u}\nComplete CAPTCHA manually; the script will then select Login.`
-                : "Enter credentials directly or select Save. After manual CAPTCHA, the script will select Login.";
-        info.style.whiteSpace = "pre-wrap";
-        t.appendChild(info);
+    function signedInRegistrationGroup() {
+        if (!/^\/Default\.aspx$/i.test(location.pathname)) return null;
+        const page = new URL(location.href).searchParams.get("pid");
+        if (page !== null && page !== "62") return null;
+        const signedIn = Array.from(document.querySelectorAll("#user_tools a[href]"))
+            .some(link => sameOriginPortalUrl(link.getAttribute("href"), "/Logoff.aspx"));
+        if (!signedIn) return null;
+        const group = document.querySelector('#ctl00_pnlCenter a[id="13"]');
+        return norm(group?.textContent) === "DANG KY HOC PHAN" ? group : null;
+    }
 
-        const btnRow = document.createElement("div");
-        btnRow.style.marginTop = "8px";
+    function showDashboardRegistration(group) {
+        const content = document.getElementById("ctl00_pnlCenter");
+        const open = () => {
+            shortcut.disabled = true;
+            const navigate = () => {
+                const link = content.querySelector('a[id="157"][href]');
+                const url = sameOriginPortalUrl(link?.getAttribute("href"), REGISTRATION_PATH);
+                if (!url || url.search || url.hash) return false;
+                location.assign(url.href);
+                return true;
+            };
+            if (navigate()) return;
 
-        const mkBtn = (label, color, onClick) => {
-            const b = document.createElement("button");
-            b.textContent = label;
-            b.style.cssText = `
-                margin-right: 6px;
-                padding: 3px 10px;
-                font: 12px Arial, sans-serif;
-                cursor: pointer;
-                border: 1px solid ${color};
-                background: #fff;
-                color: ${color};
-                border-radius: 4px;
-            `;
-            b.onclick = onClick;
-            return b;
+            // The dashboard loads the native module link when its registration group opens.
+            const observer = new MutationObserver(() => {
+                if (!navigate()) return;
+                observer.disconnect();
+                clearTimeout(timeout);
+            });
+            const timeout = setTimeout(() => {
+                observer.disconnect();
+                shortcut.disabled = false;
+                setBadge("Open Đăng Ký Học Phần on the Portal dashboard or try the shortcut again.");
+            }, DASHBOARD_LINK_WAIT_MS);
+            observer.observe(content, { childList: true, subtree: true });
+            setBadge("Opening the Portal’s course registration group.");
+            group.click();
+            if (navigate()) {
+                observer.disconnect();
+                clearTimeout(timeout);
+            }
         };
-
-        btnRow.appendChild(mkBtn(creds ? "Change credentials" : "Save credentials", "#36c", () => {
-            const u = prompt("Username:", creds?.u || "");
-            if (u == null) return;
-            const p = prompt("Password (stored by Tampermonkey and shared across portal hosts 1-20):", "");
-            if (p == null) return;
-            const saveStatus = setCreds(u, p);
-            if (saveStatus !== "ok") {
-                setBadge(getCredsSaveErrorMessage(saveStatus));
-                return;
-            }
-            location.reload();
-        }));
-
-        if (creds) {
-            btnRow.appendChild(mkBtn("Delete credentials", "#c33", () => {
-                const cleared = clearCreds();
-                setBadge(cleared
-                    ? "Shared credentials were deleted. Reload to enter new values."
-                    : "Shared-credential deletion could not be confirmed. Check Tampermonkey and try again."
-                );
-            }));
-        }
-        t.appendChild(btnRow);
-
-        const warn = document.createElement("div");
-        warn.style.cssText = "margin-top:8px; font-size:11px; color:#a60;";
-        warn.textContent = "Passwords are stored by Tampermonkey in plain text and shared across hosts 1-20. Do not use a shared computer.";
-        t.appendChild(warn);
+        const shortcut = makeButton("Open course registration", open, true);
+        setBadge("Open course registration and complete any CAPTCHA shown by the Portal.");
+        setControls(shortcut);
+        if (takeRegistrationIntent()) open();
     }
 
-    function loginMain(retries = 0) {
-        if (!isLivePortalOrigin()) {
-            setBadge("DRY-RUN: auto-login runs only on an official HTTPS portal origin.");
-            return;
-        }
-        if (localStorage.getItem(STOP_KEY) === "1") return;
-
-        const creds = getCreds();
-        makeLoginPanel(creds);
-        hookManualLoginClick();
-
-        if (!AUTO_LOGIN) return;
-
-        if (!creds) {
-            waitForCaptchaAndSubmit();
-            return;
-        }
-
-        const filled = fillLoginForm(creds);
-        if (!filled) {
-            if (retries >= 20) {
-                setBadge("The login form did not render within 10 seconds. This may not be the expected login page.");
-                return;
-            }
-            loginRetryTimeoutId = setTimeout(() => {
-                loginRetryTimeoutId = null;
-                if (localStorage.getItem(STOP_KEY) === "1" || !isLivePortalOrigin()) return;
-                loginMain(retries + 1);
-            }, 500);
-            return;
-        }
-
-        waitForCaptchaAndSubmit();
+    function watchRegistrationCaptcha() {
+        const content = document.getElementById("content");
+        if (captchaObserver || !content || !hasDKHPCaptchaGate()) return;
+        // The typical Portal form posts back. Also refresh when a verified gateway updates in place.
+        captchaObserver = new MutationObserver(() => {
+            if (hasDKHPCaptchaGate() || !getPortalTerm()) return;
+            captchaObserver.disconnect();
+            captchaObserver = null;
+            renderRegistrationPanel();
+        });
+        captchaObserver.observe(content, { childList: true, subtree: true });
     }
 
-    // ==== POST-LOGIN NAVIGATION ====
-    // Use a short-lived localStorage flag set at Login instead of document.referrer,
-    // which may be empty under COOP or strict-origin policies.
-    const pendingNavigationTimeoutIds = new Set();
-    function cancelPendingNavigation() {
-        for (const timeoutId of pendingNavigationTimeoutIds) clearTimeout(timeoutId);
-        pendingNavigationTimeoutIds.clear();
-    }
-
-    function schedulePortalNavigation(path) {
-        if (!isLivePortalOrigin() || localStorage.getItem(STOP_KEY) === "1") return false;
-        const timeoutId = setTimeout(() => {
-            pendingNavigationTimeoutIds.delete(timeoutId);
-            if (localStorage.getItem(STOP_KEY) === "1" || !isLivePortalOrigin()) return;
-            clearBeforeUnloadGuard();
-            location.href = path;
-        }, 250);
-        pendingNavigationTimeoutIds.add(timeoutId);
-        return true;
-    }
-
-    function autoNavAfterLogin() {
-        if (!AUTO_NAV_TO_DKHP || !isLivePortalOrigin()) return false;
-
-        const t = Number(localStorage.getItem(JUST_LOGGED_IN_KEY) || "0");
-        if (!t) return false;
-
-        const ageSec = (Date.now() - t) / 1000;
-        if (ageSec > POST_LOGIN_NAV_MAX_SEC) {
-            localStorage.removeItem(JUST_LOGGED_IN_KEY);
-            return false;
-        }
-
-        if (isOnLoginPage()) return false;   // login has not completed; loginMain retains control
-        if (isOnDKHPPage()) {
-            localStorage.removeItem(JUST_LOGGED_IN_KEY);
-            return false;
-        }
-
-        setBadge(`Login completed after ${ageSec.toFixed(1)}s. Opening course registration...`);
-        // Clear the flag before navigation to prevent a redirect loop.
-        localStorage.removeItem(JUST_LOGGED_IN_KEY);
-        return schedulePortalNavigation("/DangKyHocPhan.aspx");
-    }
-
-    function autoNavFromLoggedInPortalPage() {
-        if (!AUTO_NAV_TO_DKHP || !isLivePortalOrigin()) return false;
-        if (isOnLoginPage() || isOnDKHPPage()) return false;
-
-        const bodyText = norm(document.body?.textContent || "");
-        if (!bodyText.includes("DANG XUAT")) return false;
-
-        setBadge("An authenticated session was detected. Opening course registration...");
-        return schedulePortalNavigation("/DangKyHocPhan.aspx");
-    }
-
-    // ==== MAIN (dispatcher) ====
-    let mainRan = false;
     function main() {
-        if (mainRan) return; // prevent duplicate execution when both DOM events fire
-        mainRan = true;
-
-        if (timedOutOrStopped()) return;
-
-        if (!isLivePortalOrigin()) {
-            reloadScheduled = true;
-            setBadge(
-                "DRY-RUN: the workflow runs only on HCMUS HTTPS hosts new-portal1 through new-portal20.\n" +
-                "Local files and snapshots cannot log in, navigate, continue CAPTCHA, or submit."
-            );
+        if (!isLivePortalOrigin()) return;
+        const username = document.getElementById(USERNAME_ID);
+        const password = document.getElementById(PASSWORD_ID);
+        const login = document.getElementById(LOGIN_ID);
+        if (username?.type === "text" && password?.type === "password" && login?.type === "submit" &&
+            username.form && username.form === password.form && username.form === login.form) {
+            takeRegistrationIntent();
+            observeNativeLogin(login);
+            renderLoginPanel(username, password, login);
             return;
         }
-
-        if (isOnLoginPage()) {
-            loginMain();
+        const registrationGroup = signedInRegistrationGroup();
+        if (registrationGroup) {
+            showDashboardRegistration(registrationGroup);
             return;
         }
-
-        // A fresh login flag allows navigation from any authenticated portal page.
-        // This is more reliable than document.referrer.
-        if (autoNavAfterLogin()) return;
-
-        // An existing authenticated session can navigate without the fresh-login flag.
-        if (autoNavFromLoggedInPortalPage()) return;
-
-        if (!isOnDKHPPage()) {
-            return;
+        if (/\/DangKyHocPhan\.aspx$/i.test(location.pathname) ||
+            document.getElementById(REGISTRATION_INFO_ID) || hasDKHPCaptchaGate()) {
+            if (/^\/DangKyHocPhan\.aspx$/i.test(location.pathname)) takeRegistrationIntent();
+            renderRegistrationPanel();
+            watchRegistrationCaptcha();
         }
-
-        // ==== DKHP MODULE ====
-        if (hasDKHPCaptchaGate()) {
-            // Do not reload or arm the heartbeat while the user types CAPTCHA.
-            armDKHPCaptchaAutoContinue();
-            setBadge(
-                "The registration page requires manual CAPTCHA.\n" +
-                (AUTO_DKHP_CAPTCHA_CONTINUE
-                    ? `Enter the complete code, then pause for ${DKHP_CAPTCHA_IDLE_MS / 1000}s to continue automatically.\n`
-                    : "Enter the CAPTCHA and press Enter or select Continue.\n") +
-                "Automatic reload is paused while you type and resumes after the gate."
-            );
-            return;
-        }
-
-        armHeartbeat();
-
-        if (waitForStartTime()) return;
-
-        if (CONFIG_ERRORS.length) {
-            reloadScheduled = true;
-            setBadge("The course configuration is invalid:\n" + CONFIG_ERRORS.join("\n"));
-            return;
-        }
-
-        const {
-            selected,
-            done,
-            leftCourses,
-            unexpectedChecked,
-            rejectedTargets,
-            registeredCredits,
-            creditLimit,
-            status,
-        } = selectTargets();
-        const doneMainCourses = MAIN_TARGET_COURSES.filter(course => done.has(norm(course.code)));
-        const doneCredits = doneMainCourses
-            .reduce((sum, course) => sum + course.credits, 0);
-        const notOpenCodes = NOT_OPEN_YET.map(course => course.code).join(", ");
-        const notOpenCredits = NOT_OPEN_YET.reduce((sum, course) => sum + course.credits, 0);
-        const enabledRetakes = OPTIONAL_RETAKES.filter(course => course.enabled);
-        const retakeStatus = enabledRetakes.length
-            ? `\nEnabled retakes: ${enabledRetakes.map(course => course.code).join(", ")}.`
-            : `\nRetakes remain opt-in and disabled: ${OPTIONAL_RETAKES.map(course => course.code).join(", ")}.`;
-
-        const summary =
-            `Active main targets: ${doneMainCourses.length}/${MAIN_TARGET_COURSES.length} courses registered (${doneCredits}/${TARGET_TOTAL_CREDITS} credits).\n` +
-            (leftCourses.length
-                ? "Pending:\n" + leftCourses.map(course => {
-                    const first = course.options[0];
-                    return `  - ${course.code}; first option ${first.cls} ${first.time}`;
-                }).join("\n")
-                : "All currently offered targets are complete.") +
-            `\n\nOffering audit: ${SUPPLIED_OPEN_COURSE_COUNT} codes equal ` +
-            `${PASSED_OPEN_CODES.length} completed, ${MAIN_TARGET_COURSES.length} targets, and 2 graduation alternatives.` +
-            `\nPortal state: ${registeredCredits}/${creditLimit} credits; main targets total at most ${TARGET_TOTAL_CREDITS} credits.` +
-            `\nRemaining curriculum plan: ${REMAINING_PLAN_CREDITS} credits; configured term limit: ${TERM_CREDIT_LIMIT} credits.` +
-            `\nNot yet offered (${NOT_OPEN_YET.length} courses/${notOpenCredits} credits): ${notOpenCodes}.` +
-            `\nOffered but deferred: ETC10190; mutually exclusive alternative excluded: ETC10295.` +
-            retakeStatus;
-
-        if (status === "all_done") {
-            clearSubmitAttempts();
-            setBadge("All configured targets are registered. The workflow is stopped.\n\n" + summary);
-            return;
-        }
-
-        if (status === "unknown_registered_credits") {
-            reloadScheduled = true;
-            setBadge(
-                "The registered-credit total could not be read, so the credit limit cannot be verified.\n" +
-                "Fail-closed lock: no selection or reload. Inspect the page or reload manually."
-            );
-            return;
-        }
-
-        if (status === "portal_rejected") {
-            reloadScheduled = true;
-            const rejectedLines = rejectedTargets
-                .map(target => `${target.code} - ${target.cls} - ${target.time}`)
-                .join("\n");
-            const selectedLines = selected.length
-                ? "\n\nOther selected classes for review:\n" +
-                    selected.map(target => `${target.code} - ${target.cls} - ${target.time}`).join("\n")
-                : "";
-            setBadge(
-                "The portal rejected every remaining valid option for the following course(s); reload is stopped:\n" +
-                rejectedLines + selectedLines +
-                (unexpectedChecked.length ? `\n\n${unexpectedChecked.length} checkbox(es) were selected manually.` : "") +
-                "\n\nNo automatic submission. Review the portal message and course conditions manually."
-            );
-            return;
-        }
-
-        if (status === "credit_limited") {
-            reloadScheduled = true;
-            const selectedLines = selected.length
-                ? selected.map(target => `${target.code} - ${target.cls} - ${target.time}`).join("\n")
-                : "No target fits within the remaining credit budget.";
-            setBadge(
-                `Insufficient credit budget: the portal reports ${registeredCredits}/${creditLimit} credits.\n` +
-                "The planner shows the maximum feasible set below and will not submit it:\n\n" + selectedLines +
-                "\n\nChoose which courses to retain, then register manually."
-            );
-            return;
-        }
-
-        if (status === "ok") {
-            // submitSelected owns its post-action recovery schedule.
-            submitSelected(selected, unexpectedChecked);
-            return;
-        }
-
-        if (unexpectedChecked.length) {
-            reloadScheduled = true;
-            setBadge(
-                `${unexpectedChecked.length} manual checkbox selection(s) were found without a valid target plan.\n` +
-                "Automatic reload is stopped to preserve those selections."
-            );
-            return;
-        }
-
-        if (status === "no_active_table") {
-            scheduleReload(
-                "The available-class table is not visible.\nCAPTCHA may still be active, or registration may not be available yet.\n\n" + summary
-            );
-            return;
-        }
-
-        // The table exists, but no configured target row is currently available.
-        scheduleReload("No configured target class is visible in the table.\n\n" + summary);
     }
-
-    // ==== BOOT: BFCache AND DOM EVENT GUARDS ====
-    function boot() { setTimeout(main, 600); }
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", boot, { once: true });
+        document.addEventListener("DOMContentLoaded", main, { once: true });
     } else {
-        boot(); // the script started after the DOM became ready
+        main();
     }
-    window.addEventListener("load", boot, { once: true });
-
-    // BFCache restore may not fire load. pageshow with persisted=true resets the guards.
-    window.addEventListener("pageshow", (e) => {
-        if (e.persisted) {
-            console.log("[HCMUS Auto DKHP] pageshow persisted=true; rerun main after BFCache restore");
-            mainRan = false;
-            reloadScheduled = false;
-            boot();
-        }
+    window.addEventListener("pageshow", event => {
+        if (event.persisted) main();
     });
 })();

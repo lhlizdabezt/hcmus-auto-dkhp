@@ -1,142 +1,86 @@
 # HCMUS Auto DKHP
 
-[![Release](https://img.shields.io/github/v/release/lhlizdabezt/hcmus-auto-dkhp?style=flat-square&label=release)](https://github.com/lhlizdabezt/hcmus-auto-dkhp/releases/latest)
-[![Regression checks](https://img.shields.io/badge/regression%20checks-29%20passing-16803c?style=flat-square)](#verification)
+[![GitHub release](https://img.shields.io/github/v/release/lhlizdabezt/hcmus-auto-dkhp?style=flat-square&label=release)](https://github.com/lhlizdabezt/hcmus-auto-dkhp/releases/latest)
 [![JavaScript](https://img.shields.io/badge/JavaScript-Tampermonkey-f7df1e?style=flat-square&logo=javascript&logoColor=111827)](https://www.tampermonkey.net/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?style=flat-square)](LICENSE)
 
-![HCMUS Auto DKHP v5.4.0 portfolio visual](assets/portfolio-motion.svg)
+HCMUS Auto DKHP is a Tampermonkey userscript for the HCMUS student portal. Version 5.8.0 prepares the Semester 2 plan for a K2022 CLC student. After reviewing the exact timetable, the student can click **Register planned courses and confirm** to select those sections, invoke the university's **Đăng Ký** control and answer its verified registration question. HCMUS determines the result.
 
-HCMUS Auto DKHP is a Tampermonkey userscript for the official HCMUS course-registration portal. It coordinates scheduled access, optional credential filling, manual CAPTCHA checkpoints, exact course-row matching, timetable planning, credit-limit checks, bounded submission retries, and narrowly scoped registration confirmation.
+![Registration review controls](assets/portfolio-motion.svg)
 
-The implementation is deliberately fail-closed. It will not solve or bypass CAPTCHA, guess changed portal controls, accept partial timetable data, or report a credential write as successful when Tampermonkey storage fails.
+## Semester 2 plan
 
-> **Important:** v5.4.0 contains a release-specific HK1 2026-2027 plan and has the automatic workflow enabled. Review every target, schedule, credit value, opening time, and switch before using it with your account. Registration availability and acceptance remain decisions of HCMUS.
+| Course code | Course | Preferred section | Day and periods | Credits |
+| --- | --- | --- | --- | ---: |
+| `ETC10010` | Microcontroller Laboratory | `25DTV_DKD3` | Monday 1–6 | 1 |
+| `ETC00081` | Fundamentals of Electronics Laboratory | `26DTV_DKD1` | Monday 7–12 | 1 |
+| `ETC10124` | Data Communications | `24DTV_DKD2` | Tuesday 4–6 | 2 |
+| `ETC10125` | Digital and Data Communications Laboratory | `24DTV_DKD2` | Tuesday 7–12 | 1 |
+| `MTH00004` | Calculus 2B | `26DTV_DKD3` | Wednesday 1–6 | 3 |
+| `ETC10017` | Programmable Logic Design | `24DTV_DKD2` | Wednesday 7–12 | 3 |
+| `ETC10006` | Computer Architecture Laboratory | `25DTV_DKD1` | Thursday 1–6 | 1 |
+| `ETC10191` | Scientific Report Writing and Presentation in English | `24DTV_DKD2` | Thursday 7–9 | 2 |
+| `ETC10008` | Computer Networking Laboratory | `25DTV_DKD1` | Friday 1–6 | 1 |
+| `ETC10207` | Object-Oriented Programming Laboratory | `24DTV_DKD2` | Friday 7–12 | 1 |
+| | **Total at Nguyễn Văn Cừ** | | | **16** |
 
-## Project status
+The study plan lists 12 courses for 21 credits. Ten appear in the official Semester 2 catalog, with 32 sections between them. The preferred timetable uses five weekdays, the minimum for a complete selection, with consecutive periods on each day. In an open window, the script may select a different combination based on the signed-in Portal's eligible and registered sections. [Semester 2 class catalog](https://new-portal4.hcmus.edu.vn/SinhVien.aspx?pid=327)
 
-| Item | Current evidence |
-|---|---|
-| Release | `v5.4.0` |
-| Official hosts | HTTPS `new-portal1.hcmus.edu.vn` through `new-portal20.hcmus.edu.vn` |
-| Release plan | 7 target courses, 13 credits, 21 ordered class options |
-| University limit encoded | 25 credits |
-| CAPTCHA boundary | Manual completion only |
-| Registration control | Exact verified HCMUS button identity; no text fallback |
-| Verification | 29 dependency-free Node.js regression checks |
-| Intended environment | Microsoft Edge or Chrome, with Tampermonkey |
+| Additional course in the study plan | Credits | Follow-up |
+| --- | ---: | --- |
+| `ETC10018` · Programmable Logic Design Laboratory | 1 | Ask Faculty Academic Affairs whether a section or an approved equivalent will be available. |
+| `ETC10190` · Graduation Project | 4 | Ask Faculty Academic Affairs about Semester 2 topics, supervisors and the application period for form KLTN-01. [Faculty forms](https://fetel.hcmus.edu.vn/bieu-mau-danh-cho-sinh-vien/) |
 
-The configured opening gate is `2026-09-04T09:00:00+07:00`, matching the K2024-and-earlier start published in the [official HCMUS HK1 2026-2027 notice](https://hcmus.edu.vn/thong-bao-dang-ky-hoc-phan-hk1-2026-2027-doi-voi-sinh-vien-chuong-trinh-clc-tcta-va-viet-phap/). The script does not infer a closing time from inconsistent dates in that notice.
+Both courses were absent when the official Semester 2 catalog was checked on December 7, 2026. The ETC10190 route requires six TC5 credits beyond the regular three. The 2026 regulation sets a 110-credit capstone threshold and requires students to satisfy faculty conditions. Confirm how the transition rules apply to K2022, the official accumulated credits and the elective allocation before filing KLTN-01. If both missing courses can be registered alongside the 16-credit plan, confirm whether HCMUS permits 21 credits for this account. [Faculty K2022 CLC curriculum](https://fetel.hcmus.edu.vn/wp-content/uploads/2024/10/chuong-trinh-dao-tao-k22_-cap-nhat-21_8_2024.pdf) · [Faculty capstone procedure](https://www.fetel.hcmus.edu.vn/wp-content/uploads/2022/08/quy-trinh-dang-ky-va-danh-gia-khoa-luan-tn-va-do-an-TN.pdf) · [2026 regulation, Articles 12 and 27](https://hcmus.edu.vn/quy-che-dao-tao-trinh-do-dai-hoc-nam-2026/)
 
-## Installation
+### Official windows for K2022
 
-### 1. Install Tampermonkey
+All times are Vietnam time (UTC+07:00).
 
-Install Tampermonkey from its [official website](https://www.tampermonkey.net/) or your browser's extension store.
+| Event | Opens | Closes |
+| --- | --- | --- |
+| Initial registration | December 10, 2026 at 09:00 | December 11, 2026 at 21:00 |
+| Registration adjustment | January 7, 2027 at 09:00 | January 8, 2027 at 21:00 |
 
-### 2. Install the userscript
+Classes begin on January 11, 2027. The semester notice caps registration at 25 credits and requires students to meet tuition, prior-course, prerequisite and foreign-language conditions. The 2021 CLC regulation sets an ordinary range of 10–22 credits. The 2026 regulation sets 8–20 counted credits for CLC/TCTA and allows HCMUS to apply more favorable new provisions to earlier cohorts under Article 27. The 16-credit plan fits both ranges. The script applies a conservative 20-counted-credit ceiling and honors the 25-credit semester ceiling and any lower account-specific Portal maximum. Contact `giaovu_clc_fetel@hcmus.edu.vn` from your university email during the registration period for class or eligibility questions. [Semester 2 notice](https://hcmus.edu.vn/thong-bao-dang-ky-hoc-phan-hoc-ky-2-nam-hoc-2026-2027-chuong-trinh-chat-luong-cao-tang-cuong-tieng-anh-va-viet-phap/) · [2021 regulation, Article 7](https://hcmus.edu.vn/wp-content/uploads/2025/04/QD-1175_Quy-che-dao-tao-trinh-do-DH-2021.pdf#page=7) · [2026 regulation, Articles 7 and 27](https://hcmus.edu.vn/quy-che-dao-tao-trinh-do-dai-hoc-nam-2026/)
 
-Open the [raw userscript](https://raw.githubusercontent.com/lhlizdabezt/hcmus-auto-dkhp/main/tricker/HCMUS%20Auto%20DKHP%20-%20HK3%2023TC%20Safe-2.0.user.js), review the source shown by Tampermonkey, and select **Install**.
+## Install in Edge
 
-The historical filename is retained so existing Tampermonkey installations continue to receive updates. The metadata version and release tag are the authoritative version identifiers.
+1. Open Tampermonkey in the Edge profile used for the university portal. Install the extension from its official website if needed. [Tampermonkey](https://www.tampermonkey.net/)
+2. In Tampermonkey **Utilities → Import from file**, select the workspace [userscript](tricker/HCMUS%20Auto%20DKHP%20-%20HK3%2023TC%20Safe-2.0.user.js). Review the source and confirm version `5.8.0`. The filename remains stable across semesters.
+3. Keep one HCMUS registration tab and one enabled copy of this script in the profile.
 
-### 3. Review the configuration
+## Register and verify
 
-Open the installed script in the Tampermonkey editor and inspect the configuration block near the top of the file.
+1. On the Portal sign-in page, **Credentials** focuses the official username field. Type your credentials or choose an entry offered by Edge Password Manager. Complete Google reCAPTCHA manually. **Log in with Portal** invokes the university's **Login** button. You can also use the university's button directly. [HCMUS student portal](https://portal.hcmus.edu.vn/)
+2. **Delete legacy credentials** clears the old credential key for the current userscript and the current Portal host. If the older HK1 script appears as a separate Tampermonkey entry, manage its stored values in that entry. Current credentials are managed in Edge Password Manager or entered directly into the native form.
+3. After successful native sign-in, the script follows the same-origin **Đăng Ký Học Phần** link on the authenticated dashboard. An already signed-in dashboard offers **Open course registration**. Use **Go to CAPTCHA** to focus the Portal's field. Enter the HCMUS CAPTCHA and click **Tiếp Tục**. The Portal opens the registration view after it accepts the CAPTCHA. Check that the page shows academic year `26-27` and semester `2`.
+4. Review the exact courses, sections, schedules and credits. Use **Review live plan** to recompute after changes. In an official window with a complete plan, click **Register planned courses and confirm** once. That click authorizes the displayed batch. The script selects its checkboxes, calls the verified native **Đăng Ký** control and supplies the affirmative answer only to its known registration question. A changed control, question, credit budget or timetable can stop the workflow. The Portal guide specifies a ten-minute session. Re-enter through the Portal if the session expires.
+5. Compare **Danh sách lớp đã đăng ký** and **Kết quả ĐKHP**. The script's **Official results** opens the latter. Select `26-27` and `2` from the Portal's dropdowns and click **Xem**. Verify the displayed academic year and semester, each course and section or group, and the full schedule. Check official results before using **Clear attempt** or repeating an ambiguous submission. [HCMUS portal guide](https://hcmus.edu.vn/wp-content/uploads/2025/09/Huong-dan-DKHP-Portal-V2.pdf)
 
-For a first review, use this conservative profile:
+Tampermonkey shares a one-time navigation timestamp across official Portal hosts for five minutes after the native Login submission. Authentication is verified on the dashboard before the timestamp is used. The script keeps credentials in the browser's native workflow.
 
-```javascript
-const AUTO_SUBMIT = false;
-const AUTO_CONFIRM_REGISTRATION = false;
-const AUTO_RELOAD = false;
-const AUTO_LOGIN = false;
-const AUTO_NAV_TO_DKHP = false;
-const AUTO_DKHP_CAPTCHA_CONTINUE = false;
-```
-
-Then verify `START_AT`, `MAIN_TARGET_COURSES`, every class code and meeting time, `OPTIONAL_RETAKES`, and `TERM_CREDIT_LIMIT` against your current official sources. Enable one automation stage at a time only after a successful review.
-
-### 4. Use one active portal tab
-
-Run the script in only one active HCMUS portal tab. Credentials are shared through Tampermonkey across the 20 official hosts, but browser storage does not provide an atomic cross-host submission lock. Multiple active tabs can therefore race.
-
-### 5. Complete CAPTCHA manually
-
-The user must complete Google reCAPTCHA on the login page and type the HCMUS image CAPTCHA on the registration gate. The script can continue after manual completion when the corresponding switch is enabled; it does not recognize, solve, or bypass either challenge.
-
-## Workflow
-
-1. Confirm that the page is one of the 20 allow-listed HTTPS HCMUS hosts. All other origins remain dry-run.
-2. Wait for the configured opening time and apply jittered reload timing when enabled.
-3. Optionally fill a stored username and password; wait for manual reCAPTCHA completion.
-4. Optionally navigate an authenticated session to `DangKyHocPhan.aspx`.
-5. Pause reloads while the user types the registration CAPTCHA.
-6. Read only verified registration-table rows and checkbox identities.
-7. Require exact course code, class code, timetable, and credit equality.
-8. Build a global non-conflicting plan within the available credit budget.
-9. Roll back script-selected boxes and replan if the portal rejects an option.
-10. Submit through the exact official control, with `0`, `15`, and `45` second retry stages and a hard stop after three attempts for the same combination.
-11. Confirm only the official registration prompt when automatic confirmation is enabled.
-
-## Configuration reference
-
-| Setting | Purpose |
-|---|---|
-| `START_AT` | ISO 8601 registration opening time with explicit UTC offset |
-| `AUTO_SUBMIT` | Click the verified registration button after a valid plan is selected |
-| `AUTO_CONFIRM_REGISTRATION` | Accept only the narrowly matched registration confirmation prompt |
-| `AUTO_RELOAD` | Enable scheduled portal reloads |
-| `RELOAD_SECONDS` | Base reload interval near opening |
-| `RELOAD_JITTER_MS` | Random additional delay that reduces synchronized requests |
-| `AUTO_LOGIN` | Fill stored credentials and continue after manual reCAPTCHA |
-| `AUTO_NAV_TO_DKHP` | Navigate an authenticated portal session to registration |
-| `AUTO_DKHP_CAPTCHA_CONTINUE` | Continue after the user finishes typing the image CAPTCHA |
-| `MAIN_TARGET_COURSES` | Ordered course, class, meeting-time, and credit evidence |
-| `OPTIONAL_RETAKES` | Explicit opt-in retake or improvement targets |
-| `TERM_CREDIT_LIMIT` | Local upper bound; the lower portal-reported limit still wins |
-
-Each target follows this structure:
-
-```javascript
-{
-    code: "COURSE_CODE",
-    name: "Course name for review",
-    credits: 3,
-    options: [
-        { cls: "CLASS_CODE_1", time: "T2(1-3)" },
-        { cls: "CLASS_CODE_2", time: "T4(7-9)" },
-    ],
-}
-```
-
-Options are ordered by preference. The planner may omit a course when every available option conflicts, exceeds the remaining credit budget, fails an exact row check, or has already been rejected during the current planning cycle.
-
-## Safety boundaries
-
-- **Official origins only:** HTTP, local fixtures, saved HTML, lookalike domains, and hosts outside `new-portal1` to `new-portal20` cannot submit.
-- **Manual CAPTCHA:** no CAPTCHA solving, outsourcing, token reuse, or bypass mechanism is included.
-- **Exact live evidence:** unknown, incomplete, reversed, or out-of-range meeting fragments are treated as conflicts.
-- **Exact controls:** the script recognizes only audited HCMUS checkbox and registration-button identities.
-- **Credit guard:** the configured 25-credit ceiling is never widened; a lower portal-specific limit is honored.
-- **Manual-selection guard:** unexpected checked rows stop automatic submission.
-- **Bounded retries:** one class combination receives at most three submit attempts before a hard stop.
-- **Visible stop control:** **Stop** cancels queued reload, navigation, login, CAPTCHA-continuation, and submission actions. **Reset** is required to resume.
-- **Plain-text credential warning:** optional credentials are stored by Tampermonkey in plain text. Do not use this feature on a shared or untrusted computer.
+The registration control requires an allow-listed HTTPS HCMUS host, an open window, a verified term and a complete conflict-free plan within the credit budget. It skips sections whose displayed enrollment reaches capacity or whose displayed seat counts are unreadable. Timetable changes, unknown registered credits or schedules, and existing manual selections require review. Before approving the Portal prompt, the script records the pending course, section and schedule identifiers. Tampermonkey shares the record across official Portal hosts. Use one registration tab. Page reloads and further attempts are manual. **Preview** shows the preferred timetable before the window. Official eligibility and seats can be checked once the active registration page offers eligible rows.
 
 ## Verification
 
-No package installation is required. From the repository root, run:
+Run from the repository root with Node.js installed.
 
 ```powershell
 node --check "tricker/HCMUS Auto DKHP - HK3 23TC Safe-2.0.user.js"
-node tests/userscript-regression.cjs
+node --test tests/userscript-regression.cjs
 git diff --check
 ```
 
-The regression harness currently checks configuration invariants, all 20 official hosts, rejected hosts and protocols, shared credential storage and migration, opening-plan coverage, exact checkbox and button identities, malformed timetables, live-credit mismatch, credit-budget behavior, global rollback and replanning, manual-selection stops, dry-run behavior, CAPTCHA continuation, navigation, confirmation scope, click exceptions, and bounded submit backoff.
+A read-only catalog check on December 7, 2026 matched all 32 configured sections. Registration remained disabled outside the official window.
 
-These are deterministic source and simulated-DOM checks. They do not constitute a live HCMUS registration or a guarantee that the portal has not changed.
+Version 5.8.0 passed 63 Node regression checks and six isolated integration scenarios in Microsoft Edge. Synthetic coverage includes native login and CAPTCHA navigation, exact confirmation, rejection of changed controls and selections, credit and timetable constraints, and reconciliation of uncertain submissions. Confirm acceptance in the university’s **Kết quả ĐKHP** once registration opens.
+
+## FAQ
+
+**Can this script confirm enrollment?** The university's official results are the source of truth. The local receipt records only the requested section and schedule.
+
+**Why is registration unavailable?** Check the listed term, official window, active session, and the timetable and credit limits shown in the plan. Review unknown or changed controls in the native portal.
 
 ## Repository structure
 
@@ -150,6 +94,7 @@ These are deterministic source and simulated-DOM checks. They do not constitute 
 |   `-- HCMUS Auto DKHP - HK3 23TC Safe-2.0.user.js
 |-- .gitattributes
 |-- .gitignore
+|-- AGENTS.md
 |-- CHANGELOG.md
 |-- LICENSE
 |-- README.md
@@ -158,42 +103,14 @@ These are deterministic source and simulated-DOM checks. They do not constitute 
 
 Saved portal pages, CAPTCHA images, ASP.NET state, browser traces, test output, temporary files, personal academic records, and unpublished faculty documents are intentionally excluded from the public repository.
 
-## Troubleshooting
-
-### The script says that the origin is not official
-
-Use an HTTPS host from `new-portal1.hcmus.edu.vn` through `new-portal20.hcmus.edu.vn`. Saved pages and local fixtures are intentionally non-operational.
-
-### The script does not click a class
-
-Compare the live course code, class code, credit value, and complete timetable with the configured option. A mismatch is a safety stop, not a fuzzy match.
-
-### The script cannot read the credit total
-
-Do not force submission. Reload manually, inspect the registered-course table and portal summary, and confirm that the page layout has not changed.
-
-### The login panel cannot save credentials
-
-Confirm that Tampermonkey granted `GM_getValue`, `GM_setValue`, and `GM_deleteValue`. Storage failures are reported and do not silently fall back to per-origin data.
-
-### Automatic actions stopped after an error
-
-Read the overlay message and the portal response first. Correct the configuration or portal state, then use **Reset** only when retrying is appropriate.
-
-### Does the project guarantee registration success?
-
-No. Seat availability, prerequisites, account eligibility, portal behavior, network conditions, and HCMUS policy remain outside the userscript's control.
-
 ## Maintainer and contact
 
-**Luong Hai Long** (`22207056`)<br>
+**Luong Hai Long**<br>
 Electronics and Telecommunications, University of Science, Vietnam National University Ho Chi Minh City
 
 [GitHub](https://github.com/lhlizdabezt) | [LinkedIn](https://www.linkedin.com/in/lhlizdabezt) | [Facebook](https://www.facebook.com/wageseadrake) | [Instagram](https://www.instagram.com/lhlizdabezt) | [YouTube](https://www.youtube.com/@lhlizdabezt) | [TikTok](https://www.tiktok.com/@wageseadrake)
 
-Student email: [22207056@student.hcmus.edu.vn](mailto:22207056@student.hcmus.edu.vn)<br>
 Work email: [luonghailong.work@gmail.com](mailto:luonghailong.work@gmail.com)<br>
-Telephone: [+84 988 114 708](tel:+84988114708)
 
 For defects or portal-compatibility reports, use [GitHub Issues](https://github.com/lhlizdabezt/hcmus-auto-dkhp/issues) and remove credentials, student identifiers, CAPTCHA content, session values, and ASP.NET page state before attaching evidence.
 

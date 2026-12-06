@@ -2,6 +2,60 @@
 
 All notable changes to this project are documented here.
 
+## v5.8.0
+
+- Added **Register planned courses and confirm**. A deliberate click approves the displayed selection and invokes the native registration control. The script answers only its verified registration question and accepts a normal submit from the verified form.
+- Rechecks the window, term, selection and credit budget at confirmation and submit. Saves the pending receipt before confirming. Unexpected controls or questions stop the assisted attempt.
+- **Log in with Portal** invokes the native Login control on demand. Successful sign-in uses the authenticated dashboard's same-origin registration link. A direct return to the registration module consumes the short-lived navigation marker.
+- Qualified K2022 credit and capstone guidance under the 2026 transition rules.
+
+## v5.7.0
+
+- Opens the official registration page after native sign-in, including sign-in that returns on a different official Portal host. A dashboard shortcut supports existing sessions.
+- Keeps credential entry in the native form and Edge Password Manager. Both CAPTCHA steps, Login and final registration confirmation remain native user actions.
+- Adds **Review live plan** and a keyboard-accessible shortcut to the Portal CAPTCHA. Refreshes the panel if the verified registration view replaces the CAPTCHA in place.
+- Checks the visibility of the native registration button and excludes sections with unreadable published seat counts.
+
+## v5.6.2
+
+- Skips sections whose displayed enrollment reaches capacity, even if their selector remains enabled.
+- Shares an unresolved registration receipt across numbered HCMUS hosts through Tampermonkey storage. Retains support for previously recorded site-local attempts.
+- Tests both safeguards with synthetic portal data.
+
+## v5.6.1
+
+- Ranked the verified Semester 2 options to prefer the five-day timetable with no Saturday classes or gaps between classes. Rechecks live sections and existing registrations before applying the plan.
+- Applied both the semester's 25-credit ceiling and the normal 20 counted credits under Decision 3087/QĐ-KHTN for CLC/TCTA. Honors a lower portal limit.
+- Moved credential handling to the native login form and the browser password manager. **Credentials** and **Go to portal Login** focus the corresponding controls. **Delete legacy credentials** removes previously stored userscript credentials. Both CAPTCHA checkpoints and native login require student action.
+- Invokes the university's exact registration button after the student approves the displayed plan. The student answers the portal's confirmation. Page reloads and retries remain manual.
+- Records the pending sections when the native form submits. Reconciles the exact course, section and schedule with the current term's registered-class table and links to official results. An unresolved attempt blocks a repeat until reviewed.
+- Added dependency-free regression coverage for the native confirmation, pending submission, exact receipt matching, denied storage, preview and manual selections. Run `node --test tests/userscript-regression.cjs`.
+
+## v5.6.0
+
+- Prepared the K2022 Semester 2 2026–2027 plan with ten outstanding offered courses, 16 credits and 32 section options. Recorded the two additional planned courses absent from the supplied offering list.
+- Enforced the two published registration and adjustment windows in Vietnam time, the live academic year and semester, and the 25-credit ceiling.
+- Added a deliberate **Register planned courses** action with complete timetable validation, one submission attempt and a result that can be checked against the official registered-class list. Removed background refresh and automatic submission retries.
+- Updated credential management and form filling while keeping the University's sign-in, registration controls and manual CAPTCHA challenges.
+
+## v5.5.0
+
+- Moved all seven K2022 targets to the single K2024-and-earlier opening gate at `2026-09-04T09:00:00+07:00` after the live 25/08 portal admitted the new cohort only.
+- Restored all three exact classes for each target: 21 audited class/schedule options across seven courses and 13 credits.
+- Converted the former `ETC00020`, `ETC00083`, and `ETC10016` hard locks into ordered preferences with global fallback planning.
+- Required a complete conflict-free plan for every remaining main target before any checkbox is clicked or the registration form is submitted.
+- Added regression coverage for the single older-cohort window, all 21 options, preferred-class rejection, fallback replanning, and the mathematically unavoidable `ETC00083/25DTV_DKD1` constraint.
+- Preserved manual CAPTCHA, exact DOM and credit checks, bounded retries, scoped confirmation, and the HTTPS `new-portal1` through `new-portal20` allow-list.
+
+## v5.4.1
+
+- Split eligibility into two explicit stages: shared class-25 targets open at `2026-08-25T09:00:00+07:00`, while class-24-and-earlier targets retain `2026-09-04T09:00:00+07:00`.
+- Added a waiting-between-stages state so completing the class-25 group does not permanently stop the later class-24 group.
+- Locked `ETC00020` to `25DTV_DKD2/T6(4-6)`, `ETC00083` to `25DTV_DKD1/T2(7-12)`, and `ETC10016` to `24DTV_DKD3/T4(7-12)` with no fallback substitution.
+- Preserved flexible global planning for the other courses; the fixed `ETC10016` laboratory forces `ETC10015` onto a non-conflicting `T4(1-6)` class.
+- Required every early-stage plan to remain extendable to a complete, conflict-free later-stage timetable; unsafe fallbacks are omitted instead of creating an impossible future schedule.
+- Increased deterministic regression coverage from 29 to 33 checks, including stage isolation, inter-stage waiting, cross-stage schedule reservation, and fail-closed rejection of a fixed class.
+
 ## v5.4.0
 
 - Expanded Tampermonkey metadata and the fail-closed runtime origin gate from only `new-portal2` to exactly the official HTTPS hosts `new-portal1` through `new-portal20`; HTTP, out-of-range numbers, lookalike domains and local fixtures remain dry-run.
