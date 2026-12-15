@@ -16,8 +16,9 @@
 !assets/
 !assets/portfolio-motion.svg
 
-# Keep the reusable userscript and its dependency-free regression check.
+# Keep the reusable userscript and synthetic regression checks.
 !tricker/
 !tricker/HCMUS Auto DKHP - HK3 23TC Safe-2.0.user.js
 !tests/
 !tests/userscript-regression.cjs
+!tests/edge-integration.py

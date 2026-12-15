@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here.
 
+## v5.9.2
+
+- Recognizes the Portal's `//Login.aspx` redirect after session expiry. The Credentials and Login shortcuts work on that route with the same native form and origin checks.
+
+## v5.9.1
+
+- Applies the 8-credit minimum and 22-credit maximum from the 9 December transition guidance for K2025 and earlier CLC cohorts.
+- Names planned courses absent from the signed-in Portal and offers a separately labeled approval button when a verified subset can be registered.
+- Reports exact planned-section matches on the official Semester 2 results page, including when there is no pending submission receipt.
+- Rechecks the native Login control on each click so the shortcut is usable when the Portal enables Login after page load.
+
+## v5.9.0
+
+- Rechecked the Semester 2 catalog on 8 December. Preserved all 32 audited options for the ten required courses with published sections.
+- Applies the ordinary K2022 CLC range of 10–22 credits, the 25-credit semester cap, and the live account maximum. Shows the batch and resulting credit total before approval.
+- Rechecks the approved credit ceiling and registered timetable at submission. Requires the selected controls to carry the native submitted names, and skips a second approval while the same-origin lock is held.
+- Verifies the destination of the native sign-in form and the authenticated registration link. Refreshes the plan when a completed native CAPTCHA transition exposes Register.
+- Reconciles pending attempts using the loaded term and exact sections in **Kết quả ĐKHP**. Stores only the pending section identifiers.
+- Added reproducible synthetic Edge integration coverage alongside the Node regression suite.
+
 ## v5.8.0
 
 - Added **Register planned courses and confirm**. A deliberate click approves the displayed selection and invokes the native registration control. The script answers only its verified registration question and accepts a normal submit from the verified form.

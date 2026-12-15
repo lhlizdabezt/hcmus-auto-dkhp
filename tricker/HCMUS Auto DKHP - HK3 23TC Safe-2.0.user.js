@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HCMUS Auto DKHP - HK2 26-27
 // @namespace    https://github.com/lhlizdabezt/hcmus-auto-dkhp
-// @version      5.8.0
+// @version      5.9.2
 // @description  Review a timetable and register verified Semester 2 classes through the HCMUS portal.
 // @author       Luong Hai Long
 // @homepageURL  https://github.com/lhlizdabezt/hcmus-auto-dkhp
@@ -57,15 +57,19 @@
     const REGISTRATION_INTENT_KEY = "hcmus-dkhp:open-registration";
     const REGISTRATION_INTENT_MS = 5 * 60 * 1000;
     const DASHBOARD_LINK_WAIT_MS = 5000;
+    const LOGIN_PATH = "/Login.aspx";
     const REGISTRATION_PATH = "/DangKyHocPhan.aspx";
+    const RESULTS_PATH = "/SinhVien.aspx?pid=212";
+    const TARGET_CAMPUS = "NVC";
 
-    // Audited exact sections from the supplied HK2 offerings. The first section
+    // Audited exact sections from the Semester 2 catalog. The first section
     // of each course forms a weekday timetable with no gaps between classes.
     const MAIN_TARGET_COURSES = [
         {
             code: "MTH00004",
-            name: "Calculus 2B",
+            name: "Vi tích phân 2B",
             credits: 3,
+            catalogCohort: 2026,
             options: [
                 { cls: "26DTV_DKD3", time: "T4(1-6)" },
                 { cls: "26DTV_DKD1", time: "T2(1-6)" },
@@ -74,7 +78,7 @@
         },
         {
             code: "ETC10017",
-            name: "Programmable Logic Design",
+            name: "Thiết kế logic khả trình",
             credits: 3,
             options: [
                 { cls: "24DTV_DKD2", time: "T4(7-12)" },
@@ -84,7 +88,7 @@
         },
         {
             code: "ETC10124",
-            name: "Data Communications",
+            name: "Truyền thông dữ liệu",
             credits: 2,
             options: [
                 { cls: "24DTV_DKD2", time: "T3(4-6)" },
@@ -94,7 +98,7 @@
         },
         {
             code: "ETC10125",
-            name: "Digital and Data Communications Laboratory",
+            name: "Thực hành truyền thông số và dữ liệu",
             credits: 1,
             options: [
                 { cls: "24DTV_DKD2", time: "T3(7-12)" },
@@ -105,7 +109,7 @@
         },
         {
             code: "ETC10006",
-            name: "Computer Architecture Laboratory",
+            name: "Thực hành cấu trúc máy tính",
             credits: 1,
             options: [
                 { cls: "25DTV_DKD1", time: "T5(1-6)" },
@@ -115,7 +119,7 @@
         },
         {
             code: "ETC10191",
-            name: "Scientific Report Writing and Presentation in English",
+            name: "Viết báo cáo khoa học và thuyết trình bằng tiếng Anh",
             credits: 2,
             options: [
                 { cls: "24DTV_DKD2", time: "T5(7-9)" },
@@ -125,7 +129,7 @@
         },
         {
             code: "ETC10008",
-            name: "Fundamentals of Computer Networking Laboratory",
+            name: "Thực hành mạng máy tính cơ bản",
             credits: 1,
             options: [
                 { cls: "25DTV_DKD1", time: "T6(1-6)" },
@@ -135,7 +139,7 @@
         },
         {
             code: "ETC10207",
-            name: "Object-Oriented Programming Laboratory",
+            name: "Thực hành lập trình hướng đối tượng",
             credits: 1,
             options: [
                 { cls: "24DTV_DKD2", time: "T6(7-12)" },
@@ -146,7 +150,7 @@
         },
         {
             code: "ETC10010",
-            name: "Microcontrollers Laboratory",
+            name: "Thực hành vi điều khiển",
             credits: 1,
             options: [
                 { cls: "25DTV_DKD3", time: "T2(1-6)" },
@@ -156,8 +160,9 @@
         },
         {
             code: "ETC00081",
-            name: "Fundamentals of Electronics Laboratory",
+            name: "Thực hành điện tử căn bản",
             credits: 1,
+            catalogCohort: 2026,
             options: [
                 { cls: "26DTV_DKD1", time: "T2(7-12)" },
                 { cls: "26DTV_DKD2", time: "T7(7-12)" },
@@ -166,25 +171,18 @@
         },
     ];
 
-    // The remaining five credits have no section in the supplied HK2 list.
+    // These courses have no section in the Semester 2 catalog.
     const NOT_OPEN_YET = [
-        { code: "ETC10018", name: "Programmable Logic Design Laboratory", credits: 1 },
-        { code: "ETC10190", name: "Graduation Project", credits: 4 },
-    ];
-    const PASSED_OPEN_CODES = [
-        "BAA00022", "BAA00103", "CSC00003", "ETC00001", "ETC10005",
-        "ETC10007", "ETC10009", "ETC10206", "ETC10301", "PHY00002",
-    ];
-    const SUPPLIED_OFFERING_CODES = [
-        "BAA00022", "BAA00103", "CSC00003", "ETC00001", "ETC00081",
-        "ETC10005", "ETC10006", "ETC10007", "ETC10008", "ETC10009",
-        "ETC10010", "ETC10017", "ETC10124", "ETC10125", "ETC10191",
-        "ETC10206", "ETC10207", "ETC10301", "MTH00004", "PHY00002",
+        { code: "ETC10018", credits: 1 },
+        { code: "ETC10190", credits: 4 },
     ];
     const TERM_CREDIT_LIMIT = 25; // Semester announcement.
-    const PROGRAM_CREDIT_LIMIT = 20; // Conservative CLC ceiling from Decision 3087, Art. 7(6).
+    // The 9 December 2026 transition guidance sets an 8-credit minimum
+    // and retains the 2021 maximum of 22 credits for earlier CLC cohorts.
+    const PROGRAM_CREDIT_MINIMUM = 8;
+    const PROGRAM_CREDIT_LIMIT = 22;
     const REMAINING_PLAN_CREDITS = 21;
-    const SUPPLIED_TARGET_CLASS_COUNT = 32;
+    const AUDITED_SECTION_COUNT = 32;
     const TARGET_TOTAL_CREDITS = MAIN_TARGET_COURSES.reduce((sum, course) => sum + course.credits, 0);
     const ATTEMPT_KEY = "hcmus-dkhp-hk2-2627:submission";
 
@@ -228,7 +226,8 @@
                 end,
             });
         }
-        return slots;
+        return slots.some((slot, index) => slots.slice(0, index).some(other => slotsOverlap(slot, other)))
+            ? [] : slots;
     }
 
     function canonicalSchedule(value) {
@@ -270,23 +269,16 @@
             previousEnd = endMs;
         }
 
-        const openPartition = [...PASSED_OPEN_CODES, ...MAIN_TARGET_COURSES.map(course => course.code)];
-        if (new Set(openPartition).size !== SUPPLIED_OFFERING_CODES.length ||
-            openPartition.length !== SUPPLIED_OFFERING_CODES.length ||
-            !SUPPLIED_OFFERING_CODES.every(code => openPartition.includes(code))) {
-            errors.push("The completed and target codes must match the supplied HK2 offering list.");
-        }
-
-        const remainingCodes = new Set(openPartition);
+        const remainingCodes = new Set();
         let optionCount = 0;
         let remainingCredits = TARGET_TOTAL_CREDITS;
         for (const course of [...MAIN_TARGET_COURSES, ...NOT_OPEN_YET]) {
             if (!/^[A-Z]{3}\d{5}$/.test(course.code) || !Number.isInteger(course.credits) || course.credits <= 0) {
                 errors.push(`Invalid course code or credit value for ${course.code}.`);
             }
+            if (remainingCodes.has(course.code)) errors.push(`Duplicate course ${course.code}.`);
+            remainingCodes.add(course.code);
             if (!course.options) {
-                if (remainingCodes.has(course.code)) errors.push(`${course.code} is also in the offering list.`);
-                remainingCodes.add(course.code);
                 remainingCredits += course.credits;
                 continue;
             }
@@ -302,7 +294,8 @@
             }
         }
 
-        if (remainingCredits !== REMAINING_PLAN_CREDITS || optionCount !== SUPPLIED_TARGET_CLASS_COUNT ||
+        if (remainingCredits !== REMAINING_PLAN_CREDITS || optionCount !== AUDITED_SECTION_COUNT ||
+            TARGET_TOTAL_CREDITS < PROGRAM_CREDIT_MINIMUM ||
             TARGET_TOTAL_CREDITS > Math.min(TERM_CREDIT_LIMIT, PROGRAM_CREDIT_LIMIT)) {
             errors.push("Course totals differ from the audited HK2 plan.");
         }
@@ -395,7 +388,7 @@
 
         if (!headerRow) return null;
 
-        const cells = Array.from(headerRow.querySelectorAll("th,td"));
+        const cells = Array.from(headerRow.cells);
         cells.forEach((cell, index) => {
             const h = norm(cell.textContent);
             if (h.includes("MA MH")) map.code = index;
@@ -404,6 +397,7 @@
             if (h.includes("LICH HOC")) map.time = index;
             if (h === "SI SO") map.capacity = index;
             if (h === "DA DK" || h === "DA DANG KY") map.enrolled = index;
+            if (h === "DIA DIEM" || h === "CO SO") map.campus = index;
         });
 
         if (map.code == null || map.cls == null || map.time == null) return null;
@@ -418,21 +412,12 @@
 
     function getRowsFromTable(table) {
         return Array.from(table.querySelectorAll("tbody tr"))
-            .filter(row => row.querySelectorAll("td").length >= 4);
-    }
-
-    function getRowCourseCode(row, map) {
-        const cells = Array.from(row.querySelectorAll("td"));
-        return norm(cells[map.code]?.textContent);
+            .filter(row => row.closest("table") === table && row.cells.length >= 4);
     }
 
     function getRowCredits(row, map) {
-        if (map.credits == null) return null;
-        const cells = Array.from(row.querySelectorAll("td"));
-        const raw = String(cells[map.credits]?.textContent || "").trim().replace(",", ".");
-        if (!/^\d+(?:\.\d+)?$/.test(raw)) return null;
-        const credits = Number(raw);
-        return Number.isFinite(credits) && credits > 0 ? credits : null;
+        const credits = readCreditNumber(row.cells[map.credits]?.textContent);
+        return credits > 0 ? credits : null;
     }
 
     function readCreditNumber(value) {
@@ -443,15 +428,12 @@
         return Number.isFinite(number) ? number : null;
     }
 
-    const NON_GPA_COURSES = new Set(["BAA00021", "BAA00022", "BAA00030"]);
+    const TARGET_CREDITS = new Map(MAIN_TARGET_COURSES.map(course => [course.code, course.credits]));
 
     function getAlreadyRegisteredState() {
         const done = new Set();
         const occupiedSchedules = [];
-        const targetCodes = new Set(MAIN_TARGET_COURSES.map(course => norm(course.code)));
-        const registeredSections = new Set();
         let domRegisteredCredits = 0;
-        let nonGpaRegisteredCredits = 0;
         let registeredRows = 0;
         let domCreditsKnown = true;
         let foundRegisteredTable = false;
@@ -461,22 +443,20 @@
             foundRegisteredTable = true;
 
             for (const row of getRowsFromTable(table)) {
-                const cells = Array.from(row.querySelectorAll("td"));
-                const code = getRowCourseCode(row, map);
+                const cells = row.cells;
+                const code = norm(cells[map.code]?.textContent);
                 const time = norm(cells[map.time]?.textContent);
                 registeredRows += 1;
                 const credits = getRowCredits(row, map);
-                if (credits == null) {
+                if (credits == null || (TARGET_CREDITS.has(code) && TARGET_CREDITS.get(code) !== credits)) {
                     domCreditsKnown = false;
                 } else {
                     domRegisteredCredits += credits;
-                    if (NON_GPA_COURSES.has(code)) nonGpaRegisteredCredits += credits;
                 }
                 const cls = norm(cells[map.cls]?.textContent);
                 const schedule = canonicalSchedule(time);
-                occupiedSchedules.push({ code, cls, time });
-                if (code && cls && schedule) registeredSections.add(`${code}|${cls}|${schedule}`);
-                if (targetCodes.has(code) && cls && schedule) done.add(code);
+                occupiedSchedules.push({ code, cls, time, credits });
+                if (TARGET_CREDITS.get(code) === credits && cls && schedule) done.add(code);
             }
         }
 
@@ -489,12 +469,9 @@
             ? registeredRows === 0
             : foundRegisteredTable && domCreditsKnown && domRegisteredCredits === registeredCredits &&
               occupiedSchedules.every(item => item.code && item.cls && canonicalSchedule(item.time));
-        const creditLimit = Math.min(TERM_CREDIT_LIMIT, portalCreditLimit ?? TERM_CREDIT_LIMIT);
-        const countedCredits = registeredCredits - nonGpaRegisteredCredits;
-        const creditBudget = Math.max(0, Math.min(
-            creditLimit - registeredCredits,
-            PROGRAM_CREDIT_LIMIT - countedCredits
-        ));
+        const creditLimit = portalCreditLimit === null ? null :
+            Math.min(TERM_CREDIT_LIMIT, PROGRAM_CREDIT_LIMIT, portalCreditLimit);
+        const creditBudget = creditLimit === null ? 0 : Math.max(0, creditLimit - registeredCredits);
 
         return {
             done,
@@ -504,7 +481,6 @@
             creditBudget,
             registeredCreditsKnown,
             registeredSchedulesKnown,
-            registeredSections,
         };
     }
 
@@ -519,8 +495,11 @@
     }
 
     function isPlannableCheckbox(checkbox) {
-        return isOfficialRegistrationCheckbox(checkbox) &&
-            !/rptLopCaiThienDiem/i.test(`${checkbox.id}|${checkbox.name}`);
+        const id = checkbox?.id ?? "";
+        const name = checkbox?.name ?? "";
+        return PORTAL_REGISTER_CHECKBOX_PATTERN.test(id) && PORTAL_REGISTER_CHECKBOX_PATTERN.test(name) &&
+            id.replaceAll("_", "$").toLowerCase() === name.replaceAll("_", "$").toLowerCase() &&
+            !/rptLopCaiThienDiem/i.test(id);
     }
 
     function checkedRegistrationBoxes() {
@@ -530,17 +509,15 @@
     }
 
     function findAllowedCourseTables() {
-        return findCourseTables().filter(({ table, map }) => {
-            if (map.credits == null) return false;
-            if (!["tbDSLopMo", "tbDSLopHocLai"].includes(table.id)) return false;
-            return getRowsFromTable(table).some(row =>
-                isPlannableCheckbox(row.querySelector("input[type='checkbox']"))
-            );
+        return ["tbDSLopMo", "tbDSLopHocLai"].flatMap(id => {
+            const table = document.getElementById(id);
+            const map = table?.tagName === "TABLE" ? getHeaderMap(table) : null;
+            return map?.credits != null ? [{ table, map }] : [];
         });
     }
 
     function rowMatchesTarget(row, map, target) {
-        const tds = Array.from(row.querySelectorAll("td"));
+        const tds = row.cells;
         const code = norm(tds[map.code]?.textContent);
         const cls = norm(tds[map.cls]?.textContent);
         const time = norm(tds[map.time]?.textContent);
@@ -558,6 +535,7 @@
             liveCredits === Number(target.credits) &&
             liveSchedule != null &&
             liveSchedule === configuredSchedule &&
+            (map.campus == null || norm(tds[map.campus]?.textContent) === TARGET_CAMPUS) &&
             ((map.capacity == null && map.enrolled == null) ||
                 (Number.isInteger(capacity) && Number.isInteger(enrolled) && enrolled < capacity)) &&
             Array.from(groups).every(group => readCreditNumber(group.value) === 0)
@@ -566,6 +544,10 @@
 
     function checkboxEnabled(checkbox) {
         return checkbox && !checkbox.disabled && !checkbox.matches?.(":disabled");
+    }
+
+    function isVisible(element) {
+        return Boolean(element?.getClientRects().length && window.getComputedStyle(element).visibility === "visible");
     }
 
     function planScore(choices, credits, schedules, penalty) {
@@ -587,22 +569,25 @@
     }
 
     function buildSelectionPlan(courses, availableRows, occupiedSchedules, creditBudget) {
+        const rowsBySection = new Map();
+        for (const { row, map } of availableRows) {
+            const checkbox = row.querySelector("input[type='checkbox']");
+            if (!checkboxEnabled(checkbox) || !isPlannableCheckbox(checkbox) || !isVisible(checkbox)) continue;
+            const key = `${norm(row.cells[map.code]?.textContent)}|${norm(row.cells[map.cls]?.textContent)}`;
+            if (!rowsBySection.has(key)) rowsBySection.set(key, []);
+            rowsBySection.get(key).push({ row, map, checkbox });
+        }
+
         const candidatesByCourse = courses.map(course => ({
             course,
             candidates: course.options.flatMap((option, preference) => {
-                const target = { code: course.code, credits: course.credits, ...option };
-                const matches = availableRows.filter(({ row, map }) =>
-                    rowMatchesTarget(row, map, target) &&
-                    checkboxEnabled(row.querySelector("input[type='checkbox']")) &&
-                    isPlannableCheckbox(row.querySelector("input[type='checkbox']"))
-                );
+                const target = { code: course.code, name: course.name, credits: course.credits, ...option };
+                const matches = rowsBySection.get(`${course.code}|${norm(option.cls)}`) ?? [];
                 // Multiple actionable rows with the same published identity are ambiguous.
-                if (matches.length !== 1) return [];
+                if (matches.length !== 1 || !rowMatchesTarget(matches[0].row, matches[0].map, target)) return [];
                 return [{
+                    ...matches[0],
                     target,
-                    row: matches[0].row,
-                    map: matches[0].map,
-                    checkbox: matches[0].row.querySelector("input[type='checkbox']"),
                     slots: parseTimeSlots(target.time),
                     preference,
                 }];
@@ -646,27 +631,33 @@
     function selectTargets() {
         const state = getAlreadyRegisteredState();
         const leftCourses = MAIN_TARGET_COURSES.filter(course => !state.done.has(course.code));
-        const base = { ...state, leftCourses, selected: [], candidates: [] };
+        const base = { ...state, selected: [], candidates: [] };
         if (!state.registeredCreditsKnown) return { ...base, status: "unknown_registered_credits" };
         if (!state.registeredSchedulesKnown) return { ...base, status: "unknown_registered_schedule" };
         if (!leftCourses.length) return { ...base, status: "all_done" };
+        if (state.creditLimit === null) return { ...base, status: "unknown_credit_limit" };
 
         const tables = findAllowedCourseTables();
         if (!tables.length) return { ...base, status: "no_active_table" };
         const availableRows = tables.flatMap(({ table, map }) =>
             getRowsFromTable(table).map(row => ({ row, map }))
         );
+        const listedCodes = new Set(availableRows.map(({ row, map }) => norm(row.cells[map.code]?.textContent)));
         const candidates = buildSelectionPlan(leftCourses, availableRows, state.occupiedSchedules, state.creditBudget);
         const selected = candidates.map(candidate => candidate.target);
-        const neededCredits = leftCourses.reduce((sum, course) => sum + course.credits, 0);
-        const status = checkedRegistrationBoxes().length
-            ? "manual_selection"
-            : neededCredits > state.creditBudget
-                ? "credit_limited"
-                : selected.length < leftCourses.length
-                    ? "incomplete_main_plan"
-                    : "ok";
-        return { ...base, candidates, selected, status };
+        const plannedCredits = selected.reduce((sum, target) => sum + target.credits, 0);
+        const selectedCodes = new Set(selected.map(target => target.code));
+        const absent = leftCourses.filter(course => !listedCodes.has(course.code));
+        const excluded = leftCourses.filter(course => listedCodes.has(course.code) && !selectedCodes.has(course.code));
+        let status = selected.length === leftCourses.length ? "ok" : "partial_plan";
+        if (checkedRegistrationBoxes().length) status = "manual_selection";
+        else if (!selected.length) status = "no_eligible_batch";
+        else if (state.registeredCredits + plannedCredits < PROGRAM_CREDIT_MINIMUM) status = "below_credit_minimum";
+        return { ...base, candidates, selected, plannedCredits, absent, excluded, status };
+    }
+
+    function canApprovePlan(plan) {
+        return plan?.status === "ok" || plan?.status === "partial_plan";
     }
 
     // ==== REGISTRATION AND RECEIPT ====
@@ -675,17 +666,22 @@
 
     function findRegisterButton() {
         const button = document.getElementById(REGISTER_BUTTON_ID);
-        return checkboxEnabled(button) && button.type === "submit" && button.form &&
-            button.getClientRects().length > 0 && window.getComputedStyle(button).visibility === "visible"
+        return checkboxEnabled(button) && button.type === "submit" && button.form && isVisible(button)
             ? button : null;
     }
 
-    function hasNativeRegistrationHandler(button) {
+    function usesNativePortalForm(button, pathname) {
         const form = button.form;
-        const action = sameOriginPortalUrl(form.getAttribute("action") || location.href, REGISTRATION_PATH);
+        if (!form) return false;
+        const resolvedAction = form.getAttribute("action")?.trim() ? form.action : location.href;
+        const action = typeof resolvedAction === "string" && sameOriginPortalUrl(resolvedAction, pathname);
         return Boolean(action) && form.getAttribute("method")?.toLowerCase() === "post" &&
-            !form.getAttribute("target") && !button.getAttribute("formtarget") &&
-            !button.getAttribute("formaction") && !button.getAttribute("formmethod") &&
+            !form.getAttribute("target") && button.getAttribute("formtarget") === null &&
+            button.getAttribute("formaction") === null && button.getAttribute("formmethod") === null;
+    }
+
+    function hasNativeRegistrationHandler(button) {
+        return usesNativePortalForm(button, REGISTRATION_PATH) &&
             /^return\s+checkBeforeInsert\s*\(\s*\)\s*;?$/.test(button.getAttribute("onclick")?.trim() || "");
     }
 
@@ -695,15 +691,17 @@
             const raw = shared ?? localStorage.getItem(ATTEMPT_KEY);
             if (!raw) return null;
             const attempt = JSON.parse(raw);
-            return Array.isArray(attempt?.sections) && attempt.sections.length &&
-                attempt.sections.every(section => typeof section === "string") ? attempt : {};
+            const sections = attempt?.sections;
+            return Array.isArray(sections) && sections.length > 0 && sections.length <= MAIN_TARGET_COURSES.length &&
+                new Set(sections).size === sections.length && sections.every(section => typeof section === "string")
+                ? attempt : {};
         } catch {
             return {};
         }
     }
 
     function saveRegistrationAttempt(sections) {
-        const receipt = JSON.stringify({ sections, at: Date.now() });
+        const receipt = JSON.stringify({ sections });
         if (typeof GM_getValue === "function" && typeof GM_setValue === "function") {
             GM_setValue(ATTEMPT_KEY, receipt);
         } else {
@@ -712,19 +710,32 @@
         if (JSON.stringify(readRegistrationAttempt()) !== receipt) throw new Error("Receipt write could not be verified.");
     }
 
-    function clearRegistrationAttempt() {
+    function clearRegistrationAttempt(reviewedAttempt) {
+        if (JSON.stringify(readRegistrationAttempt()) !== JSON.stringify(reviewedAttempt)) return false;
+        localStorage.removeItem(ATTEMPT_KEY);
         if (typeof GM_getValue === "function" && typeof GM_deleteValue === "function") {
             GM_deleteValue(ATTEMPT_KEY);
         }
-        localStorage.removeItem(ATTEMPT_KEY);
+        if (readRegistrationAttempt()) throw new Error("Receipt clearance could not be verified.");
+        return true;
     }
 
     function sectionKey({ code, cls, time }) {
         return [norm(code), norm(cls), canonicalSchedule(time)].join("|");
     }
 
+    function registrationSnapshot(state) {
+        const registered = state.occupiedSchedules.map(row => `${sectionKey(row)}|${row.credits}`).sort();
+        return JSON.stringify([state.registeredCredits, state.creditLimit, registered]);
+    }
+
+    function approvalSnapshot(plan) {
+        return JSON.stringify([plan.status, registrationSnapshot(plan), plan.selected.map(sectionKey)]);
+    }
+
     function registrationBlockReason() {
         if (!isLivePortalOrigin()) return "dry_run";
+        if (!matchesPortalPath(location.pathname, REGISTRATION_PATH)) return "register_unavailable";
         if (CONFIG_ERRORS.length) return "invalid_config";
         if (hasDKHPCaptchaGate()) return "captcha_required";
         if (!isRegistrationOpen()) return "window_closed";
@@ -737,13 +748,20 @@
 
     function selectionIsIntact(button, candidates) {
         const checked = new Set(checkedRegistrationBoxes());
-        return checked.size === candidates.length && candidates.every(({ row, map, checkbox, target }) =>
-            checked.has(checkbox) && checkboxEnabled(checkbox) &&
-            checkbox.form === button.form && rowMatchesTarget(row, map, target)
-        );
+        if (checked.size !== candidates.length) return false;
+        const tables = new Map(findAllowedCourseTables().map(({ table, map }) => [table, map]));
+        return candidates.every(({ row, checkbox, target }) => {
+            const map = tables.get(row.closest("table"));
+            return map && checked.has(checkbox) && checkboxEnabled(checkbox) && isVisible(checkbox) &&
+                isPlannableCheckbox(checkbox) && checkbox.closest("tr") === row && checkbox.form === button.form &&
+                rowMatchesTarget(row, map, target);
+        });
     }
 
-    function submitSelected(button, candidates) {
+    function submitSelected(button, plan) {
+        const { candidates } = plan;
+        const approvedRegistrationState = registrationSnapshot(plan);
+        const credits = plan.plannedCredits;
         let status = "portal_declined";
         let confirmations = 0;
         let accepted = false;
@@ -754,12 +772,10 @@
 
         const canSubmit = () => {
             const state = getAlreadyRegisteredState();
-            const credits = candidates.reduce((sum, { target }) => sum + target.credits, 0);
             return findRegisterButton() === button && button.form === form &&
                 selectionIsIntact(button, candidates) && state.registeredSchedulesKnown && state.registeredCreditsKnown &&
-                credits <= state.creditBudget && candidates.every(({ target }) =>
-                    !state.done.has(target.code) && !state.occupiedSchedules.some(({ time }) =>
-                        schedulesConflict(time, target.time)));
+                registrationSnapshot(state) === approvedRegistrationState && credits <= state.creditBudget &&
+                state.registeredCredits + credits >= PROGRAM_CREDIT_MINIMUM;
         };
         // Answer only the known question synchronously raised by the native Register click.
         // The student has already reviewed and explicitly approved the displayed batch.
@@ -807,15 +823,14 @@
         return status;
     }
 
-    function registerPlannedCourses(expectedSections) {
+    function registerPlannedCourses(approvedPlan) {
         const blocked = registrationBlockReason();
         if (blocked) return { status: blocked };
         if (readRegistrationAttempt()) return { status: "awaiting_receipt" };
 
         const plan = selectTargets();
-        if (plan.status !== "ok") return plan;
-        const sections = plan.selected.map(sectionKey);
-        if (expectedSections && sections.join("\n") !== expectedSections.join("\n")) {
+        if (!canApprovePlan(plan)) return plan;
+        if (approvalSnapshot(plan) !== approvedPlan) {
             return { ...plan, status: "selection_changed" };
         }
 
@@ -831,7 +846,7 @@
                 if (!checkbox.checked) break;
             }
             if (selectionIsIntact(button, plan.candidates)) {
-                status = submitSelected(button, plan.candidates);
+                status = registrationBlockReason() || submitSelected(button, plan);
             }
         } finally {
             if (!["submission_requested", "ambiguous_submit"].includes(status)) {
@@ -853,20 +868,23 @@
         unverified_term: "The active registration page must show academic year 26-27 and Semester 2.",
         register_unavailable: "The university’s Register button is unavailable. Re-enter the module if its session expired.",
         confirmation_unavailable: "The Portal’s registration confirmation could not be verified. Review the native registration controls.",
-        awaiting_receipt: "Check Kết quả ĐKHP for 26-27 / 2 before clearing this attempt.",
+        awaiting_receipt: "Use Official results to check the previous attempt for 26-27 / 2.",
         submission_requested: "Registration was sent through the Portal form. Check Kết quả ĐKHP for the outcome.",
         ambiguous_submit: "Check Kết quả ĐKHP before repeating the submission.",
         portal_declined: "The portal canceled or declined the submission. Review its message.",
         receipt_storage_unavailable: "Browser storage could not record the attempt. The form was stopped.",
         unknown_registered_credits: "The registered-credit total could not be verified.",
         unknown_registered_schedule: "The full timetable of existing registrations could not be verified.",
-        no_active_table: "The eligible-class tables have no selectable rows.",
-        incomplete_main_plan: "No complete plan is available. Check unlisted or changed sections and required lab/exercise groups in the portal.",
-        credit_limited: "The remaining targets exceed the verified credit budget.",
+        unknown_credit_limit: "Review the live plan once the Portal shows this account’s maximum credits.",
+        no_active_table: "The Portal’s eligible-class tables could not be verified.",
+        no_eligible_batch: "The Portal currently offers no verified batch for the remaining courses.",
+        partial_plan: "Only the sections listed below are available for this batch.",
+        below_credit_minimum: "The resulting load falls below the ordinary K2022 CLC minimum of 8 credits.",
         portal_rejected: "A planned class could not be selected. Review the portal’s eligibility message.",
         manual_selection: "Your existing selections were preserved. Clear them to apply the displayed plan.",
         rollback_failed: "Review the checked boxes in the portal before taking another action.",
         selection_changed: "The displayed timetable changed. Review the refreshed plan before registering.",
+        registration_busy: "A registration action is in progress on this Portal host. Check its result before continuing.",
         all_done: "The portal lists every configured course as registered.",
     };
 
@@ -875,86 +893,151 @@
             const first = parseTimeSlots(a.time)[0];
             const second = parseTimeSlots(b.time)[0];
             return first.day - second.day || first.start - second.start;
-        }).map(item => [item.code, item.cls, item.time].join(" · ")).join("\n");
+        }).map(item => [item.code, item.cls, item.time, `${item.credits} TC`, item.name].join(" · ")).join("\n");
+    }
+
+    function renderOfficialResults() {
+        const attempt = readRegistrationAttempt();
+
+        // The server-rendered heading identifies the results already loaded. The
+        // term picker can display a different term before the student presses Xem.
+        const expectedHeading = `KET QUA DANG KY HOC PHAN ${ACADEMIC_YEAR}/HK${SEMESTER}`;
+        const headings = Array.from(document.querySelectorAll("h1"))
+            .filter(heading => norm(heading.textContent).startsWith("KET QUA DANG KY HOC PHAN "));
+        if (headings.length !== 1 || norm(headings[0].textContent) !== expectedHeading) {
+            setBadge("Choose 26-27 and semester 2, then use the Portal’s Xem button to view the official results.");
+            setControls();
+            return;
+        }
+
+        const table = document.getElementById("tbSVKQ");
+        const headingsRow = Array.from(table?.querySelector("tr")?.cells ?? [], cell => norm(cell.textContent));
+        const columns = ["MA MH", "LOP/NHOM", "LICH HOC"].map(label => headingsRow.indexOf(label));
+        if (columns.some(index => index < 0 || headingsRow.lastIndexOf(headingsRow[index]) !== index)) {
+            setBadge("Verify the course, section and full schedule in the Portal’s official results.");
+            setControls();
+            return;
+        }
+
+        const recorded = new Set(getRowsFromTable(table).map(row => {
+            const [code, cls, time] = columns.map(index => row.cells[index]?.textContent);
+            return sectionKey({ code, cls, time });
+        }));
+        if (!attempt) {
+            const confirmed = MAIN_TARGET_COURSES.filter(course => course.options.some(option =>
+                recorded.has(sectionKey({ code: course.code, ...option }))));
+            const credits = confirmed.reduce((sum, course) => sum + course.credits, 0);
+            setBadge(`Official results for 26-27 / 2 confirm ${confirmed.length}/${MAIN_TARGET_COURSES.length} ` +
+                `planned courses with matching sections and schedules · ${credits} credits.`);
+            setControls();
+            return;
+        }
+        const matched = attempt.sections?.filter(section => recorded.has(section)).length;
+        if (matched > 0 && matched === attempt.sections.length) {
+            const sections = matched === 1 ? "the submitted section" : `all ${matched} submitted sections`;
+            const notice = `Official results for 26-27 / 2 confirm ${sections}.`;
+            try {
+                setBadge(clearRegistrationAttempt(attempt)
+                    ? notice : `${notice}\nReview the newer pending attempt separately.`);
+            } catch {
+                setBadge(`${notice}\nThe pending receipt could not be cleared.`);
+            }
+            setControls();
+            return;
+        }
+
+        const clearAttempt = makeButton("Clear attempt after review", event => {
+            if (!event.isTrusted || !window.confirm("Have you verified the official Semester 2 results before clearing this attempt?")) return;
+            try {
+                if (clearRegistrationAttempt(attempt)) {
+                    setBadge("Pending attempt cleared. Return to the Portal to review a new registration batch.");
+                    setControls();
+                } else {
+                    setBadge("The pending attempt changed. Open Official results again to review it.");
+                    setControls();
+                }
+            } catch {
+                setBadge("The pending receipt could not be cleared.");
+            }
+        });
+        setBadge(attempt.sections
+            ? `Official results for 26-27 / 2 match ${matched} of ${attempt.sections.length} submitted sections. Review the Portal list before clearing the pending attempt.`
+            : "Review the official results before clearing the unreadable pending attempt.");
+        setControls(clearAttempt);
     }
 
     function renderRegistrationPanel(notice) {
         const resultsButton = makeButton("Official results", () => {
-            location.assign("/SinhVien.aspx?pid=212");
+            location.assign(RESULTS_PATH);
         });
         const captchaInput = document.getElementById(DKHP_CAPTCHA_INPUT_ID);
-        const portalControls = captchaInput
+        const portalControls = isVisible(captchaInput)
             ? [makeButton("Go to CAPTCHA", () => captchaInput.focus()), resultsButton]
             : [resultsButton];
         const verifiedTerm = hasExpectedPortalTerm();
-        const portalState = verifiedTerm ? getAlreadyRegisteredState() : null;
         const attempt = readRegistrationAttempt();
-        const attemptConfirmed = attempt?.sections && portalState &&
-            attempt.sections.every(section => portalState.registeredSections.has(section));
-
-        if (attemptConfirmed) {
-            try { clearRegistrationAttempt(); } catch { /* Results still confirm the sections. */ }
-            setBadge("The registered-class table matches the submitted sections. Review the official results.");
-            setControls(...portalControls);
-            return;
-        }
-
         if (attempt) {
-            const clearAttempt = makeButton("Clear attempt", () => {
-                if (!window.confirm("Have you checked Kết quả ĐKHP for Semester 2, 2026–2027?")) return;
-                try {
-                    clearRegistrationAttempt();
-                } catch {
-                    setBadge(REGISTRATION_MESSAGES.receipt_storage_unavailable);
-                    return;
-                }
-                renderRegistrationPanel();
-            });
             setBadge([notice, REGISTRATION_MESSAGES.awaiting_receipt].filter(Boolean).join("\n"));
-            setControls(...portalControls, clearAttempt);
+            setControls(...portalControls);
             return;
         }
 
         const blocked = registrationBlockReason();
         const plan = blocked ? null : selectTargets();
-        const summary = "10 target courses · 16 credits. ETC10018 and ETC10190 were absent from the Semester 2 catalog.";
+        const ready = canApprovePlan(plan);
+        const portalState = plan ?? (verifiedTerm ? getAlreadyRegisteredState() : null);
+        const summary = `${MAIN_TARGET_COURSES.length} catalog courses · ${TARGET_TOTAL_CREDITS} credits · Nguyễn Văn Cừ. ` +
+            `Awaiting an official section for ${NOT_OPEN_YET.map(course => course.code).join(" and ")}.`;
         const details = plan && plan.status !== "all_done"
             ? plan.selected
-            : MAIN_TARGET_COURSES.map(course => ({ code: course.code, ...course.options[0] }));
-        const missing = plan?.leftCourses.filter(course => !plan.selected.some(item => item.code === course.code));
+            : MAIN_TARGET_COURSES.map(({ code, name, credits, options }) => ({ code, name, credits, ...options[0] }));
+        const absent = plan?.absent?.map(course => course.catalogCohort
+            ? `${course.code} (K${course.catalogCohort} catalog sections)` : course.code);
+        const excluded = plan?.excluded?.map(course => course.code);
+        const planMessage = REGISTRATION_MESSAGES[blocked || plan?.status];
         const stateText = [
             summary,
-            notice,
-            REGISTRATION_MESSAGES[blocked || plan?.status],
-            portalState ? "Portal registrations " + portalState.done.size + "/10 · " +
-                portalState.creditBudget + " credits available under the applicable limits." : "",
-            missing?.length ? "Outside this preview: " + missing.map(course => course.code).join(", ") : "",
+            notice === planMessage ? "" : notice,
+            planMessage,
+            portalState?.registeredCreditsKnown && portalState.creditLimit !== null
+                ? `${portalState.done.size}/${MAIN_TARGET_COURSES.length} target courses already on the Portal list · ` +
+                    `${portalState.registeredCredits}/${portalState.creditLimit} credits currently registered.` : "",
+            ready ? `${details.length} sections in this batch · ${plan.plannedCredits} new credits · ` +
+                `${portalState.registeredCredits + plan.plannedCredits}/${portalState.creditLimit} credits after submission.` : "",
+            absent?.length ? `Absent from your eligible Portal tables: ${absent.join(", ")}.` : "",
+            excluded?.length ? `No section included for ${excluded.join(", ")}. ` +
+                "Check seat counts, schedules, required groups and the credit budget." : "",
         ].filter(Boolean).join("\n");
 
         const preview = makeButton("Preview", () => {
             setBadge([stateText, describeCourses(details)].filter(Boolean).join("\n\n"));
             preview.disabled = true;
         });
-        const register = makeButton("Register planned courses and confirm", async event => {
-            if (!event.isTrusted || register.disabled || plan?.status !== "ok") return;
+        const approvedPlan = ready ? approvalSnapshot(plan) : null;
+        const registerLabel = plan?.status === "partial_plan"
+            ? "Register available courses and confirm" : "Register planned courses and confirm";
+        const register = makeButton(registerLabel, async event => {
+            if (!event.isTrusted || register.disabled || !ready) return;
             register.disabled = true;
-            const perform = () => registerPlannedCourses(plan.selected.map(sectionKey));
+            const perform = () => register.isConnected
+                ? registerPlannedCourses(approvedPlan) : { status: "selection_changed" };
             let result;
             try {
                 result = navigator.locks
-                    ? await navigator.locks.request(ATTEMPT_KEY, perform)
+                    ? await navigator.locks.request(ATTEMPT_KEY, { ifAvailable: true }, lock =>
+                        lock ? perform() : { status: "registration_busy" })
                     : perform();
             } catch {
                 result = { status: "selection_changed" };
             }
-            renderRegistrationPanel(REGISTRATION_MESSAGES[result.status]);
+            if (register.isConnected) renderRegistrationPanel(REGISTRATION_MESSAGES[result.status]);
         }, true);
-        register.disabled = plan?.status !== "ok";
+        register.disabled = !ready;
         // Display the exact actionable plan before offering the registration button.
-        const contents = plan?.status === "ok"
+        const contents = ready
             ? [stateText, describeCourses(details), "This button submits these exact sections and answers the Portal’s registration confirmation."]
             : [stateText];
-        if (plan?.status === "ok") preview.disabled = true;
+        preview.disabled = ready || !details.length || plan?.status === "all_done";
         setBadge(contents.filter(Boolean).join("\n\n"));
         const review = makeButton("Review live plan", () => renderRegistrationPanel());
         setControls(register, preview, review, ...portalControls);
@@ -969,11 +1052,8 @@
     let captchaObserver;
 
     function hasDKHPCaptchaGate() {
-        return Boolean(
-            document.getElementById(DKHP_CAPTCHA_INPUT_ID) ||
-            document.getElementById("ctl00_ContentPlaceHolder1_imgCaptcha") ||
-            document.getElementById("ctl00_ContentPlaceHolder1_btnVaoDKHP")
-        );
+        return [DKHP_CAPTCHA_INPUT_ID, "ctl00_ContentPlaceHolder1_imgCaptcha", "ctl00_ContentPlaceHolder1_btnVaoDKHP"]
+            .some(id => isVisible(document.getElementById(id)));
     }
 
     function clearLegacyCredentials() {
@@ -997,16 +1077,24 @@
         password.setAttribute("autocomplete", "current-password");
         const status = "Use the Portal’s sign-in form and complete reCAPTCHA. A successful sign-in opens course registration from the authenticated dashboard.";
         const credentials = makeButton("Credentials", () => {
+            if (!username.isConnected || !checkboxEnabled(username) || !isVisible(username)) {
+                setBadge("The username field is unavailable. Use the Portal’s native sign-in form when it is ready.");
+                return;
+            }
             setBadge("Enter your student username and password in the portal form or choose a saved account from Edge Password Manager.");
             username.focus();
         });
         const loginForm = makeButton("Log in with Portal", event => {
-            if (!event.isTrusted || !checkboxEnabled(login) || !login.getClientRects().length) return;
+            if (!event.isTrusted) return;
+            if (!login.isConnected || !checkboxEnabled(login) || !isVisible(login) || !usesNativePortalForm(login, LOGIN_PATH)) {
+                setBadge("The native Login control is unavailable. Complete reCAPTCHA and check the Portal’s sign-in form.");
+                return;
+            }
             login.focus();
             login.click();
         }, true);
-        loginForm.disabled = !checkboxEnabled(login);
-        const clear = makeButton("Delete legacy credentials", () => {
+        const clear = makeButton("Delete legacy credentials", event => {
+            if (!event.isTrusted) return;
             setBadge(clearLegacyCredentials()
                 ? "Removed the old script’s credentials from Tampermonkey and this portal host."
                 : "Legacy credential cleanup could not be verified.");
@@ -1019,7 +1107,7 @@
         if (typeof GM_setValue !== "function" || observedLoginForms.has(login.form)) return;
         observedLoginForms.add(login.form);
         login.form.addEventListener("submit", event => {
-            if (event.defaultPrevented || event.submitter !== login) return;
+            if (event.defaultPrevented || event.submitter !== login || !usesNativePortalForm(login, LOGIN_PATH)) return;
             try {
                 // A short-lived timestamp travels across official portal hosts. No form data is read.
                 GM_setValue(REGISTRATION_INTENT_KEY, Date.now());
@@ -1040,11 +1128,16 @@
         }
     }
 
+    function matchesPortalPath(pathname, expected) {
+        // An expired session may redirect to //Login.aspx on a numbered Portal host.
+        return pathname.replace(/^\/{2,}/, "/").toLowerCase() === expected.toLowerCase();
+    }
+
     function sameOriginPortalUrl(href, pathname) {
         if (!href) return null;
         try {
             const url = new URL(href, location.href);
-            return url.origin === location.origin && url.pathname.toLowerCase() === pathname.toLowerCase() &&
+            return url.origin === location.origin && matchesPortalPath(url.pathname, pathname) &&
                 !url.username && !url.password ? url : null;
         } catch {
             return null;
@@ -1052,11 +1145,11 @@
     }
 
     function signedInRegistrationGroup() {
-        if (!/^\/Default\.aspx$/i.test(location.pathname)) return null;
+        if (!matchesPortalPath(location.pathname, "/Default.aspx")) return null;
         const page = new URL(location.href).searchParams.get("pid");
         if (page !== null && page !== "62") return null;
         const signedIn = Array.from(document.querySelectorAll("#user_tools a[href]"))
-            .some(link => sameOriginPortalUrl(link.getAttribute("href"), "/Logoff.aspx"));
+            .some(link => sameOriginPortalUrl(link.href, "/Logoff.aspx"));
         if (!signedIn) return null;
         const group = document.querySelector('#ctl00_pnlCenter a[id="13"]');
         return norm(group?.textContent) === "DANG KY HOC PHAN" ? group : null;
@@ -1065,11 +1158,12 @@
     function showDashboardRegistration(group) {
         const content = document.getElementById("ctl00_pnlCenter");
         const open = () => {
+            if (shortcut.disabled) return;
             shortcut.disabled = true;
             const navigate = () => {
                 const link = content.querySelector('a[id="157"][href]');
-                const url = sameOriginPortalUrl(link?.getAttribute("href"), REGISTRATION_PATH);
-                if (!url || url.search || url.hash) return false;
+                const url = sameOriginPortalUrl(link?.href, REGISTRATION_PATH);
+                if (!url || url.search || url.hash || norm(link.textContent) !== "DANG KY HOC PHAN") return false;
                 location.assign(url.href);
                 return true;
             };
@@ -1086,7 +1180,7 @@
                 shortcut.disabled = false;
                 setBadge("Open Đăng Ký Học Phần on the Portal dashboard or try the shortcut again.");
             }, DASHBOARD_LINK_WAIT_MS);
-            observer.observe(content, { childList: true, subtree: true });
+            observer.observe(content, { childList: true, subtree: true, attributeFilter: ["href"] });
             setBadge("Opening the Portal’s course registration group.");
             group.click();
             if (navigate()) {
@@ -1094,23 +1188,34 @@
                 clearTimeout(timeout);
             }
         };
-        const shortcut = makeButton("Open course registration", open, true);
+        const shortcut = makeButton("Open course registration", event => {
+            if (event.isTrusted) open();
+        }, true);
         setBadge("Open course registration and complete any CAPTCHA shown by the Portal.");
         setControls(shortcut);
         if (takeRegistrationIntent()) open();
     }
 
     function watchRegistrationCaptcha() {
-        const content = document.getElementById("content");
-        if (captchaObserver || !content || !hasDKHPCaptchaGate()) return;
+        if (captchaObserver || !hasDKHPCaptchaGate()) return;
         // The typical Portal form posts back. Also refresh when a verified gateway updates in place.
+        let waitingForRegister = false;
         captchaObserver = new MutationObserver(() => {
             if (hasDKHPCaptchaGate() || !getPortalTerm()) return;
+            if (hasExpectedPortalTerm() && isRegistrationOpen() && !findRegisterButton()) {
+                if (!waitingForRegister) {
+                    waitingForRegister = true;
+                    renderRegistrationPanel();
+                }
+                return;
+            }
             captchaObserver.disconnect();
             captchaObserver = null;
             renderRegistrationPanel();
         });
-        captchaObserver.observe(content, { childList: true, subtree: true });
+        captchaObserver.observe(document.body, {
+            childList: true, subtree: true, attributeFilter: ["hidden", "class", "style", "disabled"],
+        });
     }
 
     function main() {
@@ -1118,8 +1223,9 @@
         const username = document.getElementById(USERNAME_ID);
         const password = document.getElementById(PASSWORD_ID);
         const login = document.getElementById(LOGIN_ID);
-        if (username?.type === "text" && password?.type === "password" && login?.type === "submit" &&
-            username.form && username.form === password.form && username.form === login.form) {
+        if (matchesPortalPath(location.pathname, LOGIN_PATH) && username?.type === "text" &&
+            password?.type === "password" && login?.type === "submit" && username.form === password.form &&
+            username.form === login.form && usesNativePortalForm(login, LOGIN_PATH)) {
             takeRegistrationIntent();
             observeNativeLogin(login);
             renderLoginPanel(username, password, login);
@@ -1130,9 +1236,12 @@
             showDashboardRegistration(registrationGroup);
             return;
         }
-        if (/\/DangKyHocPhan\.aspx$/i.test(location.pathname) ||
-            document.getElementById(REGISTRATION_INFO_ID) || hasDKHPCaptchaGate()) {
-            if (/^\/DangKyHocPhan\.aspx$/i.test(location.pathname)) takeRegistrationIntent();
+        if (matchesPortalPath(location.pathname, "/SinhVien.aspx") && new URL(location.href).searchParams.get("pid") === "212") {
+            renderOfficialResults();
+            return;
+        }
+        if (matchesPortalPath(location.pathname, REGISTRATION_PATH)) {
+            takeRegistrationIntent();
             renderRegistrationPanel();
             watchRegistrationCaptcha();
         }

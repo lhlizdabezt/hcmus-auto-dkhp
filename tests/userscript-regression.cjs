@@ -177,7 +177,7 @@ class FixtureEvent {
 function createPage({
     timestamp = inWindow, url = "https://new-portal1.hcmus.edu.vn/DangKyHocPhan.aspx",
     stored = new Map(), shared = new Map(), allowConfirm = true, storageError = false,
-    tampermonkey = true,
+    tampermonkey = true, lockAvailable = true,
 } = {}) {
     let clock = Date.parse(timestamp);
     const body = new Element("body");
@@ -208,7 +208,10 @@ function createPage({
     const observers = new Set();
     const navigator = {
         locks: {
-            async request(_name, options, task) { return (task ?? options)({ name: _name }); },
+            async request(name, options, task) {
+                assert.equal(options.ifAvailable, true);
+                return task(lockAvailable ? { name } : null);
+            },
         },
     };
     Object.assign(window, { document, location, navigator });
@@ -271,7 +274,7 @@ const checkboxIds = {
 function createSectionTable(id, offerings) {
     const table = new Element("table", { id, className: id === "tbDSDaDK" ? "" : "dkhp-lop-dangky" });
     const header = new Element("tr");
-    header.append(...["Chọn", "Mã MH", "Tên Môn Học", "Tên Lớp", "Số TC", "Lịch Học", "Sĩ số", "Đã ĐK", "TH", "BT"]
+    header.append(...["Chọn", "Mã MH", "Tên Môn Học", "Tên Lớp", "Số TC", "Lịch Học", "Sĩ số", "Đã ĐK", "TH", "BT", "Địa điểm"]
         .map(label => new Element("th", {}, label)));
     const thead = new Element("thead");
     const tbody = new Element("tbody");
@@ -287,12 +290,12 @@ function createSectionTable(id, offerings) {
         const checkbox = new Element("input", {
             type: "checkbox",
             id: `${inputId}_${suffix}`,
-            name: `${inputName}$${suffix}`,
+            name: offering.submitName ?? `${inputName}$${suffix}`,
             checked: Boolean(offering.checked), disabled: Boolean(offering.disabled),
-            rejectCheck: Boolean(offering.rejected),
+            rejectCheck: Boolean(offering.rejected), hidden: Boolean(offering.hidden),
         });
         const cells = ["", offering.code, "Synthetic course", offering.cls, String(offering.credits), offering.time,
-            String(offering.capacity ?? 40), String(offering.enrolled ?? 0), "", ""]
+            String(offering.capacity ?? 40), String(offering.enrolled ?? 0), "", "", offering.campus ?? "NVC"]
             .map(value => new Element("td", {}, value));
         cells[0].append(checkbox);
         if (id !== "tbDSDaDK") {
@@ -364,6 +367,25 @@ function setupRegistration(page, {
 
 function getRegistrationButton(page) {
     return page.button("Register planned courses");
+}
+
+function setupOfficialResults(page, sections, { headingSemester = "2" } = {}) {
+    const table = new Element("table", { id: "tbSVKQ" });
+    const header = new Element("tr");
+    header.append(...["Mã MH", "Tên Môn Học", "Lớp/Nhóm", "Loại ĐK", "Loại", "Lịch Học", "Tuần bắt đầu"]
+        .map(label => new Element("th", {}, label)));
+    const thead = new Element("thead");
+    const tbody = new Element("tbody");
+    thead.append(header);
+    for (const { code, cls, time } of sections) {
+        const row = new Element("tr");
+        row.append(...[code, "Synthetic course", cls, "Mới", "LT", time, "1"]
+            .map(value => new Element("td", {}, value)));
+        tbody.append(row);
+    }
+    table.append(thead, tbody);
+    page.body.append(new Element("h1", {}, `Kết Quả Đăng Ký Học Phần 26-27/HK${headingSemester}`),
+        new Element("input", { type: "text", value: "2" }), table);
 }
 
 test("configuration covers the ten outstanding offered courses and all 32 audited sections", () => {
@@ -546,10 +568,11 @@ test("a shared receipt blocks another official host after an ambiguous native bu
     await second.boot();
     await getRegistrationButton(second)?.click();
     assert.equal(afterReload.state.calls, 0);
-    assert.ok(second.button("Clear attempt"));
+    assert.equal(second.button("Clear attempt"), undefined);
+    assert.ok(second.button("Official results"));
 });
 
-test("receipt resolves only when all submitted courses, sections and schedules appear in the current term", async () => {
+test("only the official results for the loaded term can reconcile the exact pending batch", async () => {
     const stored = new Map();
     const sourcePage = createPage({ stored, tampermonkey: false });
     const original = setupRegistration(sourcePage);
@@ -558,27 +581,63 @@ test("receipt resolves only when all submitted courses, sections and schedules a
     const [enrolled] = original.state.submittedBatches;
     assert.equal(enrolled.length, 10);
     assert.equal(stored.size, 1);
+    const [receipt] = stored.values();
+    assert.deepEqual(Object.keys(JSON.parse(receipt)), ["sections"]);
 
-    const changedSchedule = createPage({ stored, tampermonkey: false });
-    setupRegistration(changedSchedule, {
-        registered: [{ ...enrolled[0], time: "T4(1-2)" }, ...enrolled.slice(1)],
-    });
-    await changedSchedule.boot();
-    assert.ok(changedSchedule.button("Clear attempt"));
+    const registeredView = createPage({ stored, tampermonkey: false });
+    setupRegistration(registeredView, { registered: enrolled });
+    await registeredView.boot();
+    assert.match(registeredView.badge(), /official results/i);
+    assert.equal(stored.size, 1);
+    assert.equal(getRegistrationButton(registeredView), undefined);
+
+    const resultsUrl = "https://new-portal4.hcmus.edu.vn/SinhVien.aspx?pid=212";
+    const wrongTerm = createPage({ url: resultsUrl, stored, tampermonkey: false });
+    setupOfficialResults(wrongTerm, enrolled, { headingSemester: "1" });
+    await wrongTerm.boot();
+    assert.match(wrongTerm.badge(), /use the Portal’s Xem button/);
+    assert.equal(wrongTerm.button("Clear attempt"), undefined);
     assert.equal(stored.size, 1);
 
-    const confirmed = createPage({ stored, tampermonkey: false });
-    setupRegistration(confirmed, { registered: enrolled });
+    const changedSchedule = createPage({ url: resultsUrl, stored, tampermonkey: false });
+    setupOfficialResults(changedSchedule, [{ ...enrolled[0], time: "T4(1-2)" }, ...enrolled.slice(1)]);
+    await changedSchedule.boot();
+    assert.ok(changedSchedule.button("Clear attempt"));
+    assert.match(changedSchedule.badge(), /match 9 of 10/);
+    assert.equal(stored.size, 1);
+    await changedSchedule.button("Clear attempt").dispatchEvent(new FixtureEvent("click", { isTrusted: false }));
+    assert.equal(stored.size, 1);
+    assert.equal(changedSchedule.dialogs.length, 0);
+
+    const confirmed = createPage({ url: resultsUrl, stored, tampermonkey: false });
+    setupOfficialResults(confirmed, enrolled);
     await confirmed.boot();
-    assert.match(confirmed.badge(), /registered-class table matches/i);
+    assert.match(confirmed.badge(), /Official results for 26-27 \/ 2 confirm all 10/);
     assert.equal(stored.size, 0);
     assert.equal(getRegistrationButton(confirmed), undefined);
+});
+
+test("a stale results tab cannot clear a different pending batch", async () => {
+    const key = "hcmus-dkhp-hk2-2627:submission";
+    const shared = new Map([[key, JSON.stringify({ sections: ["SYN12345|LABA|2:1-2"] })]]);
+    const page = createPage({ url: "https://new-portal4.hcmus.edu.vn/SinhVien.aspx?pid=212", shared });
+    setupOfficialResults(page, []);
+    await page.boot();
+    const newerReceipt = JSON.stringify({ sections: ["SYN12345|LABB|2:3-4"] });
+    page.window.confirm = () => {
+        shared.set(key, newerReceipt);
+        return true;
+    };
+    await page.button("Clear attempt").click();
+    assert.equal(shared.get(key), newerReceipt);
+    assert.match(page.badge(), /pending attempt changed/i);
 });
 
 test("registered credits, schedules, exact target rows and the expected term are required", async t => {
     const inertCases = [
         ["before the initial window", { timestamp: "2026-12-07T10:00:00+07:00" }, {}],
         ["outside an official origin", { url: "https://example.com/DangKyHocPhan.aspx" }, {}],
+        ["a different Portal route", { url: "https://new-portal4.hcmus.edu.vn/SinhVien.aspx?pid=327" }, {}],
         ["an unverified term", {}, { semester: "1" }],
         ["visible CAPTCHA gate", {}, { captcha: true }],
         ["no verified register button", {}, { withoutRegister: true }],
@@ -586,10 +645,18 @@ test("registered credits, schedules, exact target rows and the expected term are
         ["native register button is disabled", {}, { disabledRegister: true }],
         ["the account has a lower credit limit", {}, { creditLimit: 15 }],
         ["zero live account credit limit", {}, { creditLimit: 0 }],
+        ["the live account credit limit is unknown", {}, { creditLimit: null }],
         ["existing credits lack a schedule", {}, { registeredCredits: 1 }],
         ["an exact target has changed timetable", {}, { modify: row => row.code === "MTH00004" ? { ...row, time: "T7(1-6)" } : row }],
         ["an exact target has changed credits", {}, { modify: row => row.code === "MTH00004" ? { ...row, credits: 2 } : row }],
         ["an exact target is disabled", {}, { modify: row => row.code === "MTH00004" ? { ...row, disabled: true } : row }],
+        ["the advertised checkbox is hidden", {}, { modify: row => row.code === "MTH00004" ? { ...row, hidden: true } : row }],
+        ["the advertised checkbox has no submitted name", {}, { modify: row => row.code === "MTH00004" ? { ...row, submitName: "" } : row }],
+        ["the advertised checkbox name references another row", {}, {
+            modify: row => row.code === "MTH00004"
+                ? { ...row, submitName: "ctl00$ContentPlaceHolder1$ViewThongTinDangKy1$rptLopMoDKHP$ctl99$cbDK" } : row,
+        }],
+        ["the advertised campus differs", {}, { modify: row => row.code === "MTH00004" ? { ...row, campus: "Other" } : row }],
         ["all exact sections of a target are already full", {}, { modify: row => row.code === "MTH00004" ? { ...row, capacity: 45, enrolled: 45 } : row }],
         ["all exact sections of a target have an unreadable capacity", {}, { modify: row => row.code === "MTH00004" ? { ...row, capacity: "?" } : row }],
         ["an exact target is absent", {}, { choices: course => course.code === "MTH00004" ? [] : course.options }],
@@ -624,14 +691,15 @@ test("a visible enabled class at capacity is skipped in favor of a verified sect
     assert.notEqual(sections.find(row => row.code === "MTH00004").cls, "26DTV_DKD3");
 });
 
-test("the 20-credit program ceiling excludes physical education but respects the account ceiling", async t => {
+test("credit budgets honor the 22-credit K2022 limit and lower account limits", async t => {
     const regular = { code: "ETC00001", cls: "26DTV_TEST1", time: "T8(1-3)", credits: 3 };
     const general = { code: "BAA00103", cls: "25DTV_TEST1", time: "T8(4-6)", credits: 2 };
     const physicalEducation = { ...general, code: "BAA00022" };
     const cases = [
-        ["five counted prior credits", general, 25, 0],
-        ["three counted prior credits and two physical education credits", physicalEducation, 25, 1],
-        ["lower live account ceiling counts all prior credits", physicalEducation, 20, 0],
+        ["a total exactly at 22 credits", { ...general, credits: 3 }, 25, 1],
+        ["seven prior credits exceed the program limit with the 16-credit batch", { ...general, credits: 4 }, 25, 0],
+        ["physical education is included in the total", { ...physicalEducation, credits: 4 }, 25, 0],
+        ["lower live account ceiling limits the batch", physicalEducation, 20, 0],
     ];
     for (const [label, secondCourse, creditLimit, expectedSubmissions] of cases) {
         await t.test(label, async () => {
@@ -642,6 +710,61 @@ test("the 20-credit program ceiling excludes physical education but respects the
             assert.equal(registration.state.submittedBatches.length, expectedSubmissions);
         });
     }
+});
+
+test("catalog offerings absent from the signed-in eligible tables never trigger registration", async () => {
+    const page = createPage();
+    const registration = setupRegistration(page, { choices: () => [] });
+    await page.boot();
+    assert.match(page.badge(), /no verified batch/i);
+    assert.match(page.badge(), /Absent from your eligible Portal tables: .*MTH00004 \(K2026 catalog sections\)/);
+    assert.match(page.badge(), /ETC00081 \(K2026 catalog sections\)/);
+    assert.equal(getRegistrationButton(page).disabled, true);
+    assert.equal(page.button("Register available courses"), undefined);
+    await getRegistrationButton(page).click();
+    assert.equal(registration.state.calls, 0);
+});
+
+test("a partial batch requires separate review and honors the updated 8-credit minimum", async t => {
+    for (const priorCredits of [6, 7]) {
+        await t.test(`${priorCredits} prior credits plus one approved section`, async () => {
+            const page = createPage();
+            const registration = setupRegistration(page, {
+                choices: course => course.code === "ETC00081" ? course.options.slice(0, 1) : [],
+                registered: [{ code: "MEM12345", cls: "TEST01", time: "TCN(4-9)", credits: priorCredits }],
+            });
+            await page.boot();
+            const partial = page.button("Register available courses");
+            assert.equal(registration.state.calls, 0);
+            if (priorCredits === 6) {
+                assert.equal(partial, undefined);
+                assert.match(page.badge(), /minimum of 8 credits/);
+                return;
+            }
+            assert.ok(partial && !partial.disabled);
+            assert.match(page.badge(), /ETC00081 · 26DTV_DKD1 · T2\(7-12\) · 1 TC/);
+            assert.match(page.badge(), /8\/22 credits after submission/);
+            assert.match(page.badge(), /MTH00004 \(K2026 catalog sections\)/);
+            await partial.dispatchEvent(new FixtureEvent("click", { isTrusted: false }));
+            assert.equal(registration.state.calls, 0);
+            await partial.click();
+            assert.equal(registration.state.calls, 1);
+            assert.deepEqual(registration.state.submittedBatches, [[
+                { code: "ETC00081", cls: "26DTV_DKD1", time: "T2(7-12)", credits: 1 },
+            ]]);
+        });
+    }
+});
+
+test("official results count exact audited sections without a local receipt", async () => {
+    const page = createPage({ url: "https://new-portal4.hcmus.edu.vn/SinhVien.aspx?pid=212" });
+    setupOfficialResults(page, [
+        { code: "MTH00004", cls: "26DTV_DKD3", time: "T4(1-6)" },
+        { code: "ETC00081", cls: "26DTV_DKD2", time: "T7(4-9)" },
+    ]);
+    await page.boot();
+    assert.match(page.badge(), /Official results for 26-27 \/ 2 confirm 1\/10/);
+    assert.match(page.badge(), /3 credits/);
 });
 
 test("submission is canceled if an attempt receipt cannot be saved", async () => {
@@ -684,6 +807,34 @@ test("a revised live timetable requires a fresh review before submission", async
     const [sections] = registration.state.submittedBatches;
     assert.equal(sections.length, 10);
     assert.notEqual(sections.find(row => row.code === "ETC10017").cls, initiallyPreferred.cls);
+});
+
+test("approval binds the account credit ceiling and registration snapshot", async () => {
+    const page = createPage();
+    const registration = setupRegistration(page, {
+        creditLimit: 21,
+        registered: [{ code: "MEM12345", cls: "TEST01", time: "TCN(4-6)", credits: 2 }],
+    });
+    await page.boot();
+    assert.match(page.badge(), /18\/21 credits after submission/);
+    page.document.getElementById("tbDSDaDK").querySelector("tbody tr").cells[5].textContent = "TCN(7-9)";
+    page.window.dkhpInfo.SoTCToiDa = 22;
+    await getRegistrationButton(page).click();
+    assert.equal(registration.state.calls, 0);
+    assert.equal(registration.rows.some(row => row.checkbox.checked), false);
+    assert.match(page.badge(), /18\/22 credits after submission/);
+    await getRegistrationButton(page).click();
+    assert.equal(registration.state.submittedBatches.length, 1);
+});
+
+test("a busy same-origin registration does not queue a second approval", async () => {
+    const page = createPage({ lockAvailable: false });
+    const registration = setupRegistration(page);
+    await page.boot();
+    await getRegistrationButton(page).click();
+    assert.equal(registration.state.calls, 0);
+    assert.equal(registration.rows.some(row => row.checkbox.checked), false);
+    assert.match(page.badge(), /registration action is in progress/);
 });
 
 test("an already registered target is preserved and its schedule steers alternative selection", async () => {
@@ -793,6 +944,8 @@ test("Credentials focuses the native form and the Login shortcut invokes native 
     assert.equal(native.loginCalls, 0);
     assert.equal(stored.has(legacyKey), true);
     assert.equal(shared.has(legacyKey), true);
+    await page.button("Delete legacy credentials").dispatchEvent(new FixtureEvent("click", { isTrusted: false }));
+    assert.equal(shared.has(legacyKey), true);
     await page.button("Delete legacy credentials").click();
     assert.equal(stored.has(legacyKey), false);
     assert.equal(shared.has(legacyKey), false);
@@ -803,6 +956,49 @@ test("Credentials focuses the native form and the Login shortcut invokes native 
     assert.deepEqual([...shared.keys()], [navigationKey]);
     assert.equal(shared.get(navigationKey), Date.parse(inWindow));
     assert.equal(stored.size, 0);
+});
+
+test("login shortcuts and navigation markers require the official native sign-in form", async () => {
+    const shared = new Map();
+    const page = createPage({ url: loginUrl, shared });
+    const native = setupLogin(page);
+    await page.boot();
+    native.login.setAttribute("formaction", "https://example.com/Login.aspx");
+    await page.button("Log in with Portal").click();
+    assert.equal(native.loginCalls, 0);
+    await native.submit(native.login);
+    assert.equal(shared.has(navigationKey), false);
+});
+
+test("the Login shortcut follows the native control when it becomes enabled", async () => {
+    const page = createPage({ url: loginUrl });
+    const native = setupLogin(page);
+    native.login.disabled = true;
+    await page.boot();
+    const shortcut = page.button("Log in with Portal");
+    await shortcut.click();
+    assert.equal(native.loginCalls, 0);
+    assert.match(page.badge(), /native Login control is unavailable/);
+    native.login.disabled = false;
+    await shortcut.click();
+    assert.equal(native.loginCalls, 1);
+});
+
+test("the Portal's duplicate-slash login redirect still uses only the official native form", async () => {
+    const shared = new Map();
+    const page = createPage({ url: "https://new-portal3.hcmus.edu.vn//Login.aspx", shared });
+    const native = setupLogin(page);
+    native.form.action = "./Login.aspx";
+    await page.boot();
+    assert.ok(page.button("Credentials"));
+    await page.button("Log in with Portal").click();
+    assert.equal(native.loginCalls, 1);
+    assert.equal(shared.get(navigationKey), Date.parse(inWindow));
+
+    const dashboard = createPage({ url: "https://new-portal19.hcmus.edu.vn//Default.aspx?pid=62", shared });
+    setupDashboard(dashboard, { logoutHref: "./Logoff.aspx", moduleHref: "./DangKyHocPhan.aspx" });
+    await dashboard.boot();
+    assert.deepEqual(dashboard.navigations, ["https://new-portal19.hcmus.edu.vn//DangKyHocPhan.aspx"]);
 });
 
 test("a native login submit opens the authenticated dashboard's registration module once across official hosts", async () => {
@@ -908,4 +1104,21 @@ test("the registration CAPTCHA uses only the native Continue and refreshes the p
     assert.equal(registration.state.calls, 0);
     assert.equal(registration.rows.some(row => row.checkbox.checked), false);
     assert.deepEqual(page.navigations, []);
+});
+
+test("a native in-place CAPTCHA transition unlocks review once the gate is hidden", async () => {
+    const page = createPage();
+    const registration = setupRegistration(page, { captcha: true, disabledRegister: true });
+    await page.boot();
+    assert.equal(getRegistrationButton(page).disabled, true);
+    for (const name of ["txtCaptcha", "imgCaptcha", "btnVaoDKHP"]) {
+        page.document.getElementById(`${portalId}_${name}`).hidden = true;
+    }
+    await page.deliverMutations([{ type: "attributes", attributeName: "hidden" }]);
+    assert.equal(getRegistrationButton(page).disabled, true);
+    assert.match(page.badge(), /Register button is unavailable/);
+    registration.submit.disabled = false;
+    await page.deliverMutations([{ type: "attributes", attributeName: "disabled" }]);
+    assert.equal(getRegistrationButton(page).disabled, false);
+    assert.equal(registration.state.calls, 0);
 });

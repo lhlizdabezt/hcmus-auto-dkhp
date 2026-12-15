@@ -7,3 +7,7 @@
 *.pdf binary
 *.pptx binary
 *.docx binary
+
+*.js text eol=lf
+*.cjs text eol=lf
+*.py text eol=lf
